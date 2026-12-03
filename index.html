@@ -15,6 +15,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
     <style>
       :root {
         --bg: #ffffff;
@@ -256,6 +257,24 @@
       .forcebox h3 { margin:0 0 6px; font-size:18px; font-weight:800; }
       .forcebox p { margin:0 0 6px; font-size:14px; color:var(--ink-2); }
       .forcebox .cambiar { max-width:420px; }
+      /* buzón de encargos */
+      .encargo-panel .gate-btn { width: auto; padding: 13px 30px; }
+      .enc-textarea { resize: vertical; min-height: 84px; }
+      .enc-file-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .enc-file-row .cuenta-btn { margin-left: 0; }
+      .enc-file-name { font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+      .enc-flujo { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
+      .enc-flujo .t { font-weight: 800; font-size: 15px; margin-bottom: 4px; }
+      .enc-flujo p { margin: 0; font-size: 14px; color: var(--ink-2); }
+      .enc-nota { font-size: 14px; color: var(--ink-2); margin-top: 8px; overflow-wrap: anywhere; }
+      .enc-nota strong { color: var(--ink); }
+      .enc-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+      .enc-tools .cuenta-btn { margin-left: 0; }
+      .enc-estado { font: inherit; font-size: 13.5px; font-weight: 700; color: var(--ink); background: var(--drop-bg); border: 1.5px solid var(--line); border-radius: 999px; padding: 8px 12px; min-height: 40px; cursor: pointer; }
+      .enc-reglas { margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 14px 16px; box-shadow: var(--shadow-sm); }
+      .enc-reglas summary { font-weight: 800; font-size: 14.5px; cursor: pointer; }
+      .enc-reglas p { font-size: 13.5px; color: var(--ink-2); }
+      .enc-reglas pre { overflow-x: auto; font-size: 12px; line-height: 1.55; background: var(--wait-bg); border-radius: 10px; padding: 12px; color: var(--ink); }
       footer { margin-top: 44px; font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 16px; }
       @media (max-width: 900px) {
         .hero-grid { grid-template-columns: 1fr; }
@@ -384,6 +403,57 @@
           <p class="gemini-estado" id="geminiEstado">Sin clave configurada: las diapositivas sin foto llevan el panel gráfico de la plantilla.</p>
         </div>
       </div>
+
+      <h2 class="sec">Encargar presentación<small>La generación automática es un borrador rápido. Si necesitas la versión fina, encárgala aquí: Sofi la construye a mano con el Estudio propio.</small></h2>
+      <div class="panel encargo-panel">
+        <p class="txt">Sube tu archivo de Word, escribe una nota breve con lo que necesitas y confirma. El encargo queda registrado a tu nombre con estado «Pendiente» y aquí mismo verás su avance.</p>
+        <form id="encargoForm" novalidate>
+          <label class="gate-lab" for="encargoFileBtn">Tu archivo de Word (.docx)</label>
+          <div class="enc-file-row">
+            <button type="button" class="cuenta-btn" id="encargoFileBtn">Elegir archivo .docx</button>
+            <span class="enc-file-name" id="encargoFileName">Ningún archivo elegido todavía.</span>
+            <input type="file" id="encargoFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+          </div>
+          <label class="gate-lab" for="encargoNota">Nota breve: ¿para qué es y qué necesitas?</label>
+          <textarea class="gate-in enc-textarea" id="encargoNota" rows="3" maxlength="600" placeholder="Ej.: Es para la capacitación de Líderes del viernes; necesito énfasis en los pasos de recepción y un tono formal."></textarea>
+          <p class="gate-err" id="encargoErr" role="alert" hidden></p>
+          <p class="cambiar-ok" id="encargoOk" hidden></p>
+          <p class="gate-note" id="encargoProgreso" hidden></p>
+          <button class="gate-btn" id="encargoBtn" type="submit">Enviar encargo</button>
+        </form>
+        <div class="enc-flujo">
+          <div class="t">Cómo sigue tu encargo</div>
+          <p>Sofi revisa los encargos en estado «Pendiente» desde la vista de Anthony, descarga tu Word y construye la presentación con el Estudio propio, con la calidad fina del trabajo manual (y con imágenes generadas bajo los lineamientos de marca cuando aplica). Al terminar, sube aquí el PowerPoint y el PDF y marca el encargo como «Entregado»: en ese momento los descargas desde tu lista de encargos, sin salir de esta página.</p>
+        </div>
+      </div>
+
+      <h2 class="sec" id="encTitulo">Mis encargos<small id="encSub">Solo ves los encargos que hiciste tú, con su estado.</small></h2>
+      <div id="encargos"><div class="vacio">Todavía no tienes encargos.</div></div>
+      <details class="enc-reglas" id="encReglas" hidden>
+        <summary>Reglas de Firebase del buzón (pegar una vez en la consola del proyecto)</summary>
+        <p>El buzón guarda los archivos en Firebase Storage (carpeta <code>encargos/</code>) y el registro en la colección <code>convertidor_encargos</code> de Firestore, con el mismo criterio del registro de generaciones: cada quien crea y lee solo lo suyo con su propio uid; solo anthony.quimis lee todo y actualiza estados y entregas; nadie borra encargos ajenos.</p>
+        <p><strong>Firestore — añadir a las reglas existentes:</strong></p>
+        <pre>match /convertidor_encargos/{encargoId} {
+  allow create: if request.auth != null
+    &amp;&amp; request.resource.data.uid == request.auth.uid
+    &amp;&amp; request.resource.data.estado == "Pendiente";
+  allow read: if request.auth != null
+    &amp;&amp; (resource.data.uid == request.auth.uid
+      || request.auth.uid == "FIWW1IggsVdkoUseVvjYUNheQkt1");
+  allow update: if request.auth != null
+    &amp;&amp; request.auth.uid == "FIWW1IggsVdkoUseVvjYUNheQkt1";
+  allow delete: if false;
+}</pre>
+        <p><strong>Storage — reglas del bucket:</strong></p>
+        <pre>match /encargos/{uid}/{allPaths=**} {
+  allow read: if request.auth != null
+    &amp;&amp; (request.auth.uid == uid
+      || request.auth.uid == "FIWW1IggsVdkoUseVvjYUNheQkt1");
+  allow write: if request.auth != null
+    &amp;&amp; (request.auth.uid == uid
+      || request.auth.uid == "FIWW1IggsVdkoUseVvjYUNheQkt1");
+}</pre>
+      </details>
 
       <h2 class="sec">Cómo trabaja el motor<small>Lo que hace la página con tu documento, automáticamente y sin intervención manual.</small></h2>
       <div class="motor">
@@ -2665,12 +2735,18 @@
        se acepta la escritura con Y y se traduce a la cuenta correcta. */
     var ALIAS_USUARIO = { "yelexi.merchan": "jelexi.merchan" };
     var USUARIO_ADMIN_UID = "FIWW1IggsVdkoUseVvjYUNheQkt1";
-    var auth = null, db = null, currentUser = null, currentProfile = null;
+    var auth = null, db = null, storage = null, currentUser = null, currentProfile = null;
     var sesionUsuario = "";
     var sesionNombre = "";
     var sesionDebeCambiar = false;
     var unsubRegistros = null;
     var registrosCache = [];
+    var unsubEncargos = null;
+    var encargosCache = [];
+    var encargoArchivoSel = null;
+    var unsubEncargos = null;
+    var encargosCache = [];
+    var encargoArchivoSel = null;
 
     function normalizarUsuario(u) {
       var v = (u || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, ".").replace(/\.+/g, ".");
@@ -2789,6 +2865,187 @@
       });
     }
 
+    /* ---------- Buzón de encargos ----------
+       El equipo encarga presentaciones sin pasar por la cuenta de
+       Anthony: sube su .docx a Firebase Storage (carpeta
+       encargos/{uid}/) y el encargo queda en la colección
+       «convertidor_encargos» (usuario, fecha, archivo, nota y
+       estado, que nace en «Pendiente»). Cada persona ve solo sus
+       encargos; Anthony ve todos, descarga el Word, sube el PPTX y
+       el PDF resultantes y marca el encargo «Entregado», y en ese
+       momento el dueño los descarga desde su propia lista. */
+    function nombreSeguroArchivo(n) {
+      return (n || "documento.docx").replace(/[^\w.\-]+/g, "_");
+    }
+    function pintarEncargos() {
+      var cont = $("encargos");
+      if (!cont || !sesionUsuario) return;
+      var esAdmin = !!(currentUser && currentUser.uid === USUARIO_ADMIN_UID);
+      $("encTitulo").firstChild.textContent = esAdmin ? "Encargos del equipo" : "Mis encargos";
+      $("encSub").textContent = esAdmin
+        ? "Todos los encargos del equipo: descarga el Word, sube el PPTX y el PDF resultantes y marca el estado."
+        : "Solo ves los encargos que hiciste tú, con su estado. Cuando uno pasa a «Entregado», aquí mismo descargas el resultado.";
+      var reglas = $("encReglas");
+      if (reglas) reglas.hidden = !esAdmin;
+      cont.innerHTML = "";
+      if (!encargosCache.length) {
+        var vacio = document.createElement("div");
+        vacio.className = "vacio";
+        vacio.textContent = esAdmin ? "Todavía no hay encargos del equipo." : "Todavía no tienes encargos. Cuando envíes el primero, aquí verás su estado.";
+        cont.appendChild(vacio);
+        return;
+      }
+      encargosCache.forEach(function (enc) { cont.appendChild(tarjetaEncargo(enc, esAdmin)); });
+    }
+    function tarjetaEncargo(enc, esAdmin) {
+      var item = document.createElement("div");
+      item.className = "job";
+      var top = document.createElement("div");
+      top.className = "job-top";
+      var fic = document.createElement("div");
+      fic.className = "fic";
+      fic.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/></svg>';
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      var fn = document.createElement("div");
+      fn.className = "fname";
+      fn.textContent = enc.documento || "Documento";
+      var fs = document.createElement("div");
+      fs.className = "fsub";
+      fs.textContent = (esAdmin ? ((enc.nombre || enc.usuario || "") + " · ") : "") + fechaLegible(enc.fechaISO);
+      meta.appendChild(fn); meta.appendChild(fs);
+      if (enc.nota) {
+        var nota = document.createElement("div");
+        nota.className = "enc-nota";
+        var bn = document.createElement("strong"); bn.textContent = "Nota: ";
+        nota.appendChild(bn);
+        nota.appendChild(document.createTextNode(enc.nota));
+        meta.appendChild(nota);
+      }
+      var chip = document.createElement("span");
+      chip.className = "chip" + (enc.estado === "Entregado" ? " listo" : (enc.estado === "En proceso" ? " conv" : ""));
+      chip.textContent = enc.estado || "Pendiente";
+      top.appendChild(fic); top.appendChild(meta); top.appendChild(chip);
+      item.appendChild(top);
+      var links = document.createElement("div");
+      links.className = "descargas";
+      var hayLinks = false;
+      if (esAdmin && enc.archivoUrl) {
+        var aWord = document.createElement("a");
+        aWord.className = "dl pdf"; aWord.href = enc.archivoUrl; aWord.target = "_blank"; aWord.rel = "noopener";
+        aWord.textContent = "Descargar el Word";
+        links.appendChild(aWord); hayLinks = true;
+      }
+      if (enc.estado === "Entregado" && (enc.pptxUrl || enc.pdfUrl)) {
+        if (enc.pptxUrl) {
+          var aP = document.createElement("a");
+          aP.className = "dl pptx"; aP.href = enc.pptxUrl; aP.target = "_blank"; aP.rel = "noopener";
+          aP.textContent = "Descargar PowerPoint";
+          links.appendChild(aP); hayLinks = true;
+        }
+        if (enc.pdfUrl) {
+          var aF = document.createElement("a");
+          aF.className = "dl pdf"; aF.href = enc.pdfUrl; aF.target = "_blank"; aF.rel = "noopener";
+          aF.textContent = "Descargar PDF";
+          links.appendChild(aF); hayLinks = true;
+        }
+      }
+      if (hayLinks) item.appendChild(links);
+      if (esAdmin) item.appendChild(herramientasAdminEncargo(enc));
+      return item;
+    }
+    function herramientasAdminEncargo(enc) {
+      var tools = document.createElement("div");
+      tools.className = "enc-tools";
+      function botonSubida(tipo, etiqueta) {
+        var wrap = document.createElement("span");
+        var btn = document.createElement("button");
+        btn.type = "button"; btn.className = "cuenta-btn";
+        btn.textContent = enc[tipo + "Url"] ? (etiqueta + " ✓ (reemplazar)") : etiqueta;
+        var inp = document.createElement("input");
+        inp.type = "file"; inp.hidden = true;
+        inp.accept = tipo === "pptx"
+          ? ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          : ".pdf,application/pdf";
+        btn.addEventListener("click", function () { inp.click(); });
+        inp.addEventListener("change", function () {
+          var f = inp.files && inp.files[0];
+          inp.value = "";
+          if (!f) return;
+          btn.disabled = true; btn.textContent = "Subiendo…";
+          subirEntregaEncargo(enc, f, tipo).then(function () {
+            btn.disabled = false;
+          }).catch(function (e) {
+            console.error(e);
+            btn.disabled = false;
+            btn.textContent = "Reintentar " + etiqueta;
+          });
+        });
+        wrap.appendChild(btn); wrap.appendChild(inp);
+        return wrap;
+      }
+      tools.appendChild(botonSubida("pptx", "Subir PPTX"));
+      tools.appendChild(botonSubida("pdf", "Subir PDF"));
+      var sel = document.createElement("select");
+      sel.className = "enc-estado";
+      sel.setAttribute("aria-label", "Estado del encargo");
+      ["Pendiente", "En proceso", "Entregado"].forEach(function (op) {
+        var o = document.createElement("option");
+        o.value = op; o.textContent = op;
+        if ((enc.estado || "Pendiente") === op) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function () {
+        sel.disabled = true;
+        db.collection("convertidor_encargos").doc(enc.id).update({ estado: sel.value }).then(function () {
+          sel.disabled = false;
+        }).catch(function (e) {
+          console.error(e);
+          sel.disabled = false;
+          sel.value = enc.estado || "Pendiente";
+        });
+      });
+      tools.appendChild(sel);
+      return tools;
+    }
+    function subirEntregaEncargo(enc, file, tipo) {
+      if (!storage || !db) return Promise.reject(new Error("sin-conexion"));
+      var ext = tipo === "pptx" ? "pptx" : "pdf";
+      var path = "encargos/" + enc.uid + "/" + enc.id + "/entrega." + ext;
+      var ref = storage.ref().child(path);
+      return ref.put(file).then(function () { return ref.getDownloadURL(); }).then(function (url) {
+        var upd = {};
+        upd[tipo + "Url"] = url;
+        upd[tipo + "Path"] = path;
+        return db.collection("convertidor_encargos").doc(enc.id).update(upd);
+      });
+    }
+    function aplicarEncargos(snap) {
+      encargosCache = [];
+      snap.forEach(function (d) {
+        var r = d.data() || {};
+        r.id = d.id;
+        if (!r.fechaISO && r.fecha && r.fecha.toDate) { try { r.fechaISO = r.fecha.toDate().toISOString(); } catch (e) {} }
+        encargosCache.push(r);
+      });
+      encargosCache.sort(function (a, b) { return String(b.fechaISO || "") < String(a.fechaISO || "") ? -1 : 1; });
+      pintarEncargos();
+    }
+    function suscribirEncargos() {
+      if (unsubEncargos) { try { unsubEncargos(); } catch (e) {} unsubEncargos = null; }
+      encargosCache = [];
+      if (!db || !currentUser) { pintarEncargos(); return; }
+      var col = db.collection("convertidor_encargos");
+      var q = (currentUser.uid === USUARIO_ADMIN_UID)
+        ? col.orderBy("fechaISO", "desc").limit(200)
+        : col.where("uid", "==", currentUser.uid).orderBy("fechaISO", "desc").limit(100);
+      unsubEncargos = q.onSnapshot(aplicarEncargos, function (err) {
+        console.error(err);
+        var q2 = (currentUser && currentUser.uid === USUARIO_ADMIN_UID) ? col.limit(200) : col.where("uid", "==", currentUser.uid).limit(100);
+        q2.get().then(aplicarEncargos).catch(function (e2) { console.error(e2); pintarEncargos(); });
+      });
+    }
+
     /* ---------- Sesión y pantallas ---------- */
     var gateForm = $("gateForm"), gateErr = $("gateErr");
     function gateFallo(msg) { gateErr.textContent = msg; gateErr.hidden = false; }
@@ -2799,6 +3056,8 @@
       if (gb) { gb.disabled = !!bloqueado; gb.style.opacity = bloqueado ? ".45" : ""; }
       var dr = $("drop");
       if (dr) dr.style.opacity = bloqueado ? ".55" : "";
+      var eb = $("encargoBtn");
+      if (eb) eb.disabled = !!bloqueado;
     }
     function actualizarBloqueo() {
       $("forceBox").hidden = !sesionDebeCambiar;
@@ -2821,6 +3080,7 @@
       $("btnTopSesion").textContent = "Cerrar sesión";
       actualizarBloqueo();
       pintarHistorial();
+      pintarEncargos();
       window.scrollTo(0, 0);
     }
     /* Marca de primer ingreso (colección accesos/{uid}, la
@@ -2846,6 +3106,8 @@
     function aplicarUsuarioAuth(user) {
       if (unsubRegistros) { try { unsubRegistros(); } catch (e) {} unsubRegistros = null; }
       registrosCache = [];
+      if (unsubEncargos) { try { unsubEncargos(); } catch (e) {} unsubEncargos = null; }
+      encargosCache = [];
       if (!user) {
         currentUser = null; currentProfile = null;
         sesionUsuario = ""; sesionNombre = ""; sesionDebeCambiar = false;
@@ -2868,6 +3130,7 @@
       entrarAlGenerador();
       comprobarClaveTemporal(user.uid);
       suscribirHistorial();
+      suscribirEncargos();
     }
     function mensajeErrorAuth(err) {
       var code = err && err.code ? err.code : "";
@@ -2889,6 +3152,7 @@
         if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(firebaseConfig);
         auth = firebase.auth();
         db = firebase.firestore();
+        try { storage = firebase.storage(); } catch (e) { console.error(e); storage = null; }
         auth.onAuthStateChanged(aplicarUsuarioAuth, function (err) { console.error(err); mostrarIngreso(); });
       } catch (e) {
         console.error(e);
@@ -2995,6 +3259,74 @@
       }).catch(function (e2) {
         console.error(e2);
         falla(mensajeErrorAuth(e2));
+      });
+    });
+
+    /* ---------- Enviar un encargo (buzón) ---------- */
+    $("encargoFileBtn").addEventListener("click", function () { $("encargoFile").click(); });
+    $("encargoFile").addEventListener("change", function () {
+      var f = $("encargoFile").files && $("encargoFile").files[0];
+      encargoArchivoSel = f || null;
+      $("encargoFileName").textContent = f ? f.name : "Ningún archivo elegido todavía.";
+    });
+    $("encargoForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var err = $("encargoErr"), ok = $("encargoOk"), prog = $("encargoProgreso");
+      err.hidden = true; ok.hidden = true;
+      function falla(msg) { err.textContent = msg; err.hidden = false; prog.hidden = true; }
+      if (!currentUser || !currentProfile) { falla("No hay una sesión activa. Vuelve a ingresar."); return; }
+      if (sesionDebeCambiar) { falla("Primero define tu contraseña personal para poder encargar."); return; }
+      if (!storage || !db) { falla("El buzón no está disponible en este momento. Revisa tu conexión y recarga la página."); return; }
+      var file = encargoArchivoSel;
+      if (!file) { falla("Elige primero tu archivo de Word (.docx)."); return; }
+      if (!/\.docx$/i.test(file.name)) { falla("El encargo necesita un archivo de Word con extensión .docx."); return; }
+      var nota = $("encargoNota").value.trim();
+      if (!nota) { falla("Escribe una nota breve: para qué es la presentación y qué necesitas."); return; }
+      var btn = $("encargoBtn");
+      btn.disabled = true; btn.textContent = "Subiendo tu Word…";
+      prog.hidden = false; prog.textContent = "Subiendo el archivo…";
+      var path = "encargos/" + currentUser.uid + "/" + Date.now() + "-" + nombreSeguroArchivo(file.name);
+      var ref = storage.ref().child(path);
+      var task = ref.put(file);
+      task.on("state_changed", function (snap) {
+        if (snap && snap.totalBytes > 0) {
+          prog.textContent = "Subiendo el archivo… " + Math.round((snap.bytesTransferred / snap.totalBytes) * 100) + " %";
+        }
+      }, function (e) {
+        console.error(e);
+        btn.disabled = false; btn.textContent = "Enviar encargo";
+        falla("No se pudo subir el archivo. Revisa tu conexión e inténtalo de nuevo.");
+      }, function () {
+        ref.getDownloadURL().then(function (url) {
+          var payload = {
+            uid: currentUser.uid,
+            usuario: currentProfile.usuario,
+            nombre: currentProfile.nombre,
+            documento: file.name,
+            nota: nota,
+            estado: "Pendiente",
+            archivoPath: path,
+            archivoUrl: url,
+            pptxUrl: null,
+            pdfUrl: null,
+            fechaISO: new Date().toISOString()
+          };
+          try { payload.fecha = firebase.firestore.FieldValue.serverTimestamp(); } catch (e) { /* queda fechaISO */ }
+          return db.collection("convertidor_encargos").add(payload);
+        }).then(function () {
+          btn.disabled = false; btn.textContent = "Enviar encargo";
+          prog.hidden = true;
+          encargoArchivoSel = null;
+          $("encargoFile").value = "";
+          $("encargoFileName").textContent = "Ningún archivo elegido todavía.";
+          $("encargoNota").value = "";
+          ok.textContent = "Encargo enviado. Quedó registrado como «Pendiente»: cuando Sofi lo entregue, aquí mismo podrás descargar el PowerPoint y el PDF.";
+          ok.hidden = false;
+        }).catch(function (e) {
+          console.error(e);
+          btn.disabled = false; btn.textContent = "Enviar encargo";
+          falla("El archivo subió, pero no se pudo registrar el encargo. Inténtalo de nuevo.");
+        });
       });
     });
     </script>
