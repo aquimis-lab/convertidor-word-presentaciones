@@ -409,8 +409,8 @@
             <span class="enc-file-name" id="encargoFileName">Ningún archivo elegido todavía.</span>
             <input type="file" id="encargoFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
           </div>
-          <label class="gate-lab" for="encargoNota">Nota breve: ¿para qué es y qué necesitas?</label>
-          <textarea class="gate-in enc-textarea" id="encargoNota" rows="3" maxlength="600" placeholder="Ej.: Es para la capacitación de Líderes del viernes; necesito énfasis en los pasos de recepción y un tono formal."></textarea>
+          <label class="gate-lab" for="encargoNota">Instrucciones para Sofi (puedes editar el texto sugerido)</label>
+          <textarea class="gate-in enc-textarea" id="encargoNota" rows="6" maxlength="5000">Construir con la plantilla Forticash Tía GO! (16:9, Work Sans). Dividir por temas, sin partir párrafos ni frases; nada de cuadros gigantes de texto: repartir en 2–3 tarjetas o columnas, o mitad texto / mitad imagen. Usar exactamente los datos de mi documento, sin inventar cifras. Imágenes: [sí, realistas de retail en Ecuador / no]. Mi documento trata de: [escribir el tema].</textarea>
           <p class="gate-err" id="encargoErr" role="alert" hidden></p>
           <p class="cambiar-ok" id="encargoOk" hidden></p>
           <p class="gate-note" id="encargoProgreso" hidden></p>
@@ -2713,9 +2713,6 @@
     var unsubEncargos = null;
     var encargosCache = [];
     var encargoArchivoSel = null;
-    var unsubEncargos = null;
-    var encargosCache = [];
-    var encargoArchivoSel = null;
 
     function normalizarUsuario(u) {
       var v = (u || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, ".").replace(/\.+/g, ".");
@@ -3410,7 +3407,7 @@
         encargoArchivoSel = null;
         $("encargoFile").value = "";
         $("encargoFileName").textContent = "Ningún archivo elegido todavía.";
-        $("encargoNota").value = "";
+        $("encargoNota").value = $("encargoNota").defaultValue;
         ok.textContent = "Encargo enviado. Quedó registrado como «Pendiente»: cuando Sofi lo entregue, aquí mismo podrás descargar el PowerPoint y el PDF.";
         ok.hidden = false;
       }).catch(function (e) {
