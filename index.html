@@ -945,20 +945,109 @@
             derecha: { titulo: temas[1].titulo, puntos: sepD.resto.filter(function (b) { return b.texto; }).map(function (b) { return b.texto; }) } });
           return;
         }
-        temas.forEach(function (tema, ti) {
-          var titT = tema.titulo || titulo;
-          var kickT = kicker;
-          if (tema.titulo) kickT = tema.kickerExtra || (titulo !== tema.titulo ? titulo : kicker);
-          if (kickT === titT) kickT = null;
-          /* El cierre de la presentación solo nace de un párrafo
-             suelto SIN tema propio: un tema titulado con un solo
-             párrafo es contenido de ese tema, no el cierre. */
-          var specs = clasificarTema(titT, kickT, tema.bloques, ultimoSeg && ti === temas.length - 1 && !tema.titulo);
-          specs.forEach(function (s) { if (s.grupo == null) s.grupo = grupoId; });
-          salida = salida.concat(specs);
-        });
+        salida = salida.concat(clasificarTemas(titulo, kicker, temas, ultimoSeg, grupoId, null));
       });
       return salida;
+    }
+    /* Clasifica los temas de un segmento de texto. Al cerrar una
+       sección con 4+ temas, sus dos últimos temas hermanos —
+       cortos, de solo contenido y con título propio — se
+       presentan en DOS COLUMNAS, cada uno en su tarjeta con su
+       título: es el cierre que el deck de referencia da a la
+       recepción (formalización + consolidación). */
+    function clasificarTemas(titulo, kicker, temas, esUltimoSeg, grupoId, tituloInicial) {
+      var porTema = temas.map(function (tema, ti) {
+        var titT = tema.titulo || (ti === 0 && tituloInicial ? tituloInicial : titulo);
+        var kickT = kicker;
+        if (tema.titulo) kickT = tema.kickerExtra || (titulo !== tema.titulo ? titulo : kicker);
+        else if (titT !== titulo) kickT = titulo;
+        if (kickT === titT) kickT = null;
+        /* El cierre de la presentación solo nace de un párrafo
+           suelto SIN tema propio: un tema titulado con un solo
+           párrafo es contenido de ese tema, no el cierre. */
+        var specs = clasificarTema(titT, kickT, tema.bloques, esUltimoSeg && ti === temas.length - 1 && !tema.titulo);
+        specs.forEach(function (s) { if (s.grupo == null) s.grupo = grupoId; });
+        return { tema: tema, specs: specs };
+      });
+      function aptoColumna(pt) {
+        if (!pt.tema.titulo || pt.specs.length !== 1) return false;
+        var s = pt.specs[0];
+        /* Con nota no se fusiona: la nota vive en la diapositiva
+           del tema y en dos columnas se perdería. */
+        if (s.tipo !== "contenido" || s.principal || s.pasos || s.tarjetas || s.intro || s.imagen || s.nota) return false;
+        var pts = (s.puntos || []).filter(function (x) { return !!x; });
+        if (!pts.length || pts.length > 3) return false;
+        var total = 0;
+        pts.forEach(function (x) { total += x.length; });
+        return total <= 300;
+      }
+      if (porTema.length >= 4) {
+        var u1 = porTema[porTema.length - 2], u2 = porTema[porTema.length - 1];
+        if (aptoColumna(u1) && aptoColumna(u2)) {
+          var sepU1 = separarNota(u1.tema.bloques), sepU2 = separarNota(u2.tema.bloques);
+          porTema.splice(porTema.length - 2, 2, { tema: null, specs: [{ tipo: "dos_columnas", titulo: titulo, kicker: kicker, grupo: grupoId,
+            izquierda: { titulo: u1.tema.titulo, puntos: sepU1.resto.filter(function (b) { return b.texto; }).map(function (b) { return b.texto; }) },
+            derecha: { titulo: u2.tema.titulo, puntos: sepU2.resto.filter(function (b) { return b.texto; }).map(function (b) { return b.texto; }) } }] });
+        }
+      }
+      var salida = [];
+      porTema.forEach(function (pt) { salida = salida.concat(pt.specs); });
+      return salida;
+    }
+    /* ================================================================
+       CIFRAS DESDE LA PROSA. Una cifra con peso propio no se queda
+       enterrada en un párrafo: si un tema trae dos o más cifras
+       fuertes (dinero: «$160», «160 dólares»; frecuencia: «dos
+       veces por día»), el tema gana su diapositiva de DATOS con
+       las cifras destacadas, como hace el deck de referencia con
+       el «2» de los arqueos y el «$160» de la caja chica. La
+       etiqueta de cada cifra es su propia frase sin la cifra: sale
+       del documento, no se inventa. Los porcentajes NO se extraen
+       de la prosa (en un tema de conceptos —«horas al 25%»— son
+       etiquetas, no datos); las líneas «cifra: etiqueta» siguen su
+       camino de siempre por esLineaDato.
+       ================================================================ */
+    var NUM_PALABRA = { un: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9", diez: "10" };
+    function etiquetaDeFrase(frase, inicio, fin) {
+      var t = (frase.slice(0, inicio) + " " + frase.slice(fin)).replace(/\s+/g, " ").trim();
+      t = t.replace(/^[\s,;:·-]+/, "").replace(/[;,\s]+$/, "");
+      if (t.length > 118) {
+        var corte = t.lastIndexOf(" ", 118);
+        t = t.slice(0, corte > 50 ? corte : 118).replace(/[;,\s]+$/, "");
+      }
+      return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+    }
+    function cifrasDeProsa(bloques) {
+      var cifras = [], vistas = {};
+      function agregar(valor, etiqueta) {
+        if (!valor || !etiqueta || etiqueta.length < 8) return;
+        var clave = valor + "|" + etiqueta.slice(0, 24);
+        if (vistas[clave] || cifras.length >= 4) return;
+        vistas[clave] = 1;
+        cifras.push({ valor: valor, etiqueta: etiqueta });
+      }
+      (bloques || []).forEach(function (b) {
+        var txt = b.texto || "";
+        if (!txt) return;
+        var frases = txt.match(/[^.!?…]+[.!?…]+["»)]?\s*|[^.!?…]+$/g) || [txt];
+        frases.forEach(function (frase) {
+          var f = frase.trim();
+          if (!f) return;
+          var m;
+          var reDinero = /\$\s?\d[\d.,]*|\d[\d.,]*\s*(?:dólares|dolares)\b/gi;
+          while ((m = reDinero.exec(f))) {
+            var val = m[0].replace(/\s+/g, "");
+            if (val.charAt(0) !== "$") val = "$" + val.replace(/(?:dólares|dolares)$/i, "");
+            agregar(val, etiquetaDeFrase(f, m.index, m.index + m[0].length));
+          }
+          var reVeces = /\b(un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|\d{1,2})\s+veces\b/gi;
+          while ((m = reVeces.exec(f))) {
+            var v = /^\d+$/.test(m[1]) ? m[1] : NUM_PALABRA[m[1].toLowerCase()];
+            if (v) agregar(v, etiquetaDeFrase(f, m.index, m.index + m[0].length));
+          }
+        });
+      });
+      return cifras;
     }
     function clasificarTema(titulo, kicker, cuerpo, esUltimo) {
       var miTema = ++_temaSeq;
@@ -1018,7 +1107,13 @@
         s.intro = pars.map(function (b) { return b.texto; }).join(" ");
         s.tarjetas = vins.map(function (b) { return b.texto; });
       }
-      if (s.principal) return (s.puntos.length || s.nota) ? sellar([s]) : [];
+      var cifrasP = cifrasDeProsa(otros);
+      function specDatos() { return { tipo: "datos", titulo: titulo, kicker: kicker, cifras: cifrasP }; }
+      if (s.principal) {
+        var resPr = (s.puntos.length || s.nota) ? [s] : [];
+        if (resPr.length && cifrasP.length >= 2) resPr.push(specDatos());
+        return sellar(resPr);
+      }
       if (s.pasos && s.pasos.length) {
         /* Los pasos se reparten por ÍTEMS completos: ningún paso
            se corta; la continuación repite el título del tema. */
@@ -1042,7 +1137,168 @@
       var resC = partirSlidesContenido(titulo, kicker, s.puntos || []);
       if (s.nota && resC.length) resC[0].nota = s.nota;
       if (!resC.length && s.nota) return sellar([s]);
+      /* Las cifras del tema se destacan en su diapositiva de
+         datos, tras la primera de contenido (en el deck de
+         referencia: arqueo → datos → dotación). */
+      if (cifrasP.length >= 2 && resC.length) resC.splice(1, 0, specDatos());
       return sellar(resC);
+    }
+
+    /* ================================================================
+       ÁREAS DECLARADAS AL INICIO. Hay documentos dictados o sin
+       estilos que ABREN con su propio índice: líneas de encabezado
+       numeradas («1. Recepción de Mercadería», «2.» + «Gestión de
+       Bodega») seguidas del primer área en sitio («Administración
+       Y Operaciones») y su subtítulo («Lineamientos y Uso de caja
+       central»), antes de cualquier párrafo de cuerpo. Ese bloque
+       inicial declara las ÁREAS del documento: cada una merece su
+       PORTADILLA en el lugar donde va su contenido, como en el
+       deck de referencia. El área en sitio abre donde está; las
+       declaradas abren cuando los temas empiezan a hablar de
+       ellas (afinidad por tallos de su nombre con el título y el
+       texto de cada tema, en orden: un tema sin afinidad sigue en
+       el área abierta, y el tema que precede al primer ancla del
+       área siguiente ya abre esa área).
+       ================================================================ */
+    function detectarAreasIniciales(bloques) {
+      var declaradas = [], enSitio = null, i = 0, numPend = null, consumidos = 0;
+      while (i < bloques.length && consumidos < 8) {
+        var b = bloques[i];
+        if (!b.texto || b.imagen || b.clase === "tabla") break;
+        if (esNumeroSuelto(b.texto)) {
+          if (numPend != null) break;
+          numPend = b.texto.replace(/[\s.)]+$/, "");
+          i++; consumidos++; continue;
+        }
+        var enc = (b.clase === "p") ? encabezadoNumerado(b.texto) : null;
+        if (enc) {
+          declaradas.push({ titulo: enc.num + ". " + enc.resto });
+          numPend = null; i++; consumidos++; continue;
+        }
+        if ((b.clase === "p" || b.clase === "h2" || b.clase === "h3") && esLineaTitulo(b.texto)) {
+          if (numPend != null) {
+            declaradas.push({ titulo: numPend + ". " + limpiarTitulo(b.texto) });
+            numPend = null; i++; consumidos++; continue;
+          }
+          if (!enSitio) { enSitio = { titulo: limpiarTitulo(b.texto) }; i++; consumidos++; continue; }
+          if (!enSitio.subtitulo) { enSitio.subtitulo = limpiarTitulo(b.texto); i++; consumidos++; continue; }
+        }
+        break;
+      }
+      if (numPend != null) return null;
+      if (!declaradas.length) return null;
+      if (!enSitio && declaradas.length < 2) return null;
+      if (i >= bloques.length) return null;
+      var areas = enSitio ? [enSitio].concat(declaradas) : declaradas;
+      return { areas: areas, resto: bloques.slice(i) };
+    }
+    function tallosDeArea(titulo) {
+      var t = (titulo || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/^\d{1,2}\s*[.)]\s*/, "");
+      var stop = { "para": 1, "como": 1, "desde": 1, "entre": 1, "sobre": 1, "hasta": 1,
+        "cuando": 1, "donde": 1, "gestion": 1, "general": 1 };
+      var tallos = [];
+      t.split(/[^a-zñ]+/).forEach(function (w) {
+        if (w.length >= 4 && !stop[w]) tallos.push(w.slice(0, 5));
+      });
+      return tallos;
+    }
+    function puntajeArea(tema, tallos) {
+      if (!tallos.length) return 0;
+      /* Manda el CUERPO del tema: cada ocurrencia de un tallo en
+         sus párrafos vale doble; el título solo suma una vez. Así,
+         un tema cuyo título menciona de pasada otra área («…
+         de la mercadería» en un tema de bodega) no se muda de
+         área: lo decide lo que el tema desarrolla. */
+      var cuerpoTxt = tema.bloques.map(function (b) { return b.texto || ""; }).join(" ")
+        .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      var titTxt = (tema.titulo || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      var n = 0;
+      tallos.forEach(function (s) {
+        n += (cuerpoTxt.split(s).length - 1) * 2 + (titTxt.indexOf(s) >= 0 ? 1 : 0);
+      });
+      return n;
+    }
+    function asignarAreas(temas, areas) {
+      var tallos = areas.map(function (a) { return tallosDeArea(a.titulo); });
+      function ancla(idx, desde) {
+        /* El área con MAYOR puntaje desde la posición actual;
+           en empate, la más cercana (las áreas son secuenciales). */
+        var mejor = null, mejorP = 0;
+        for (var a = desde; a < areas.length; a++) {
+          var p = puntajeArea(temas[idx], tallos[a]);
+          if (p > mejorP) { mejorP = p; mejor = a; }
+        }
+        return mejor;
+      }
+      var asig = [], puntero = 0, confirmado = false;
+      temas.forEach(function (tema, i) {
+        var a = ancla(i, puntero);
+        if (a != null && a > puntero) { puntero = a; confirmado = true; asig.push(a); return; }
+        if (a != null && a === puntero && puntero > 0) { confirmado = true; asig.push(a); return; }
+        if (i === 0) { asig.push(0); return; }
+        if (confirmado) { asig.push(puntero); return; }
+        var sig = null;
+        for (var j = i + 1; j < temas.length; j++) {
+          var aj = ancla(j, puntero);
+          if (aj != null) { sig = aj; break; }
+        }
+        if (sig === puntero + 1) { puntero = sig; confirmado = false; asig.push(puntero); return; }
+        asig.push(puntero);
+      });
+      return asig;
+    }
+    /* Clasifica el cuerpo de un documento con áreas declaradas:
+       emite la portadilla de cada área donde empieza su contenido
+       y clasifica sus temas con el área como contexto (kicker). */
+    function clasificarConAreas(det, esUltimoGlobal) {
+      var areas = det.areas;
+      var segmentos = [], actual = [];
+      det.resto.forEach(function (b) {
+        if (b.clase === "tabla" || (b.imagen && !b.texto)) {
+          if (actual.length) { segmentos.push({ texto: true, bloques: actual }); actual = []; }
+          segmentos.push({ texto: false, bloques: [b] });
+        } else actual.push(b);
+      });
+      if (actual.length) segmentos.push({ texto: true, bloques: actual });
+      var salida = [], emitida = {}, areaActual = 0;
+      function emitirSeccion(ai) {
+        if (emitida[ai]) return;
+        emitida[ai] = true;
+        var s = { tipo: "seccion", titulo: areas[ai].titulo };
+        if (areas[ai].subtitulo) s.subtitulo = areas[ai].subtitulo;
+        salida.push(s);
+      }
+      segmentos.forEach(function (seg, si) {
+        var ultSeg = esUltimoGlobal && si === segmentos.length - 1;
+        if (!seg.texto) {
+          emitirSeccion(areaActual);
+          salida = salida.concat(clasificar(areas[areaActual].titulo, null, seg.bloques, ultSeg));
+          return;
+        }
+        var temas = temasDeCuerpo(seg.bloques);
+        var asig = asignarAreas(temas, areas);
+        var grupos = [];
+        temas.forEach(function (t, ti) {
+          var ai = asig[ti];
+          if (!grupos.length || grupos[grupos.length - 1].ai !== ai) grupos.push({ ai: ai, temas: [] });
+          grupos[grupos.length - 1].temas.push(t);
+        });
+        grupos.forEach(function (g, gi) {
+          areaActual = g.ai;
+          var esPrimeraDelArea = !emitida[g.ai];
+          emitirSeccion(g.ai);
+          /* El subtítulo del área titula su primer tema cuando el
+             tema no trae título propio (en el deck de referencia,
+             «Lineamientos y Uso de caja central» abre el contenido
+             de Administración y Operaciones). */
+          var tituloInicial = esPrimeraDelArea && areas[g.ai].subtitulo && g.temas.length && !g.temas[0].titulo
+            ? areas[g.ai].subtitulo : null;
+          salida = salida.concat(clasificarTemas(areas[g.ai].titulo, null, g.temas,
+            ultSeg && gi === grupos.length - 1, ++_grupoSeq, tituloInicial));
+        });
+      });
+      return salida;
     }
 
     function limpiarTitulo(t) {
@@ -1057,10 +1313,11 @@
       }
       while (i < bloques.length && bloques[i].clase !== "h1" && bloques[i].clase !== "h2" && bloques[i].clase !== "h3" && bloques[i].clase !== "tabla") {
         var b = bloques[i];
-        /* Un número suelto («2.») o una línea que anuncia un tema
-           no son subtítulo ni pie de la portada: son estructura y
-           los recoge el pase de análisis de temas. */
-        if (b.texto && (esNumeroSuelto(b.texto) || esLineaAnuncio(b.texto))) break;
+        /* Un número suelto («2.»), un encabezado numerado
+           («1. Recepción de Mercadería») o una línea que anuncia
+           un tema no son subtítulo ni pie de la portada: son
+           estructura y los recoge el pase de análisis de temas. */
+        if (b.texto && (esNumeroSuelto(b.texto) || esLineaAnuncio(b.texto) || encabezadoNumerado(b.texto))) break;
         if (b.imagen && b.texto) break;
         if (b.imagen) {
           /* Una captura ancha NUNCA va de adorno en la portada: es
@@ -1120,8 +1377,78 @@
         } else {
           var sueltos = [], j3 = i;
           while (j3 < bloques.length && bloques[j3].clase !== "h1" && bloques[j3].clase !== "h2" && bloques[j3].clase !== "h3") { sueltos.push(bloques[j3]); j3++; }
-          slides = slides.concat(clasificar(kickerCtx || titulo, null, sueltos, j3 >= bloques.length));
+          var detAreas = detectarAreasIniciales(sueltos);
+          if (detAreas) slides = slides.concat(clasificarConAreas(detAreas, j3 >= bloques.length));
+          else slides = slides.concat(clasificar(kickerCtx || titulo, null, sueltos, j3 >= bloques.length));
           i = j3;
+        }
+      }
+      /* DOS COLUMNAS DE CIERRE (pase final): en una sección con
+         4+ temas, si sus dos últimos temas son cortos y de solo
+         contenido, se presentan lado a lado en dos columnas. El
+         pase de temas ya lo hace dentro de cada segmento; este
+         pase cubre los documentos con estilos, donde cada tema
+         (Encabezado 2) se clasificó por separado. */
+      (function emparejarCierre() {
+        function simple(s) {
+          if (!s || s.tipo !== "contenido" || !s.titulo || s.principal || s.pasos ||
+              s.tarjetas || s.intro || s.imagen || s.nota) return false;
+          var pts = (s.puntos || []).filter(function (x) { return !!x; });
+          if (!pts.length || pts.length > 3) return false;
+          var total = 0;
+          pts.forEach(function (x) { total += x.length; });
+          return total <= 300;
+        }
+        var spans = [], ini = 0, titSec = null;
+        for (var q = 0; q <= slides.length; q++) {
+          if (q === slides.length || slides[q].tipo === "seccion") {
+            spans.push({ ini: ini, fin: q, titSec: titSec });
+            ini = q + 1;
+            titSec = q < slides.length ? slides[q].titulo : null;
+          }
+        }
+        for (var w = spans.length - 1; w >= 0; w--) {
+          var sp = spans[w];
+          if (sp.fin - sp.ini < 4) continue;
+          var a = slides[sp.fin - 2], b = slides[sp.fin - 1];
+          if (!simple(a) || !simple(b) || a.titulo === b.titulo) continue;
+          var temasDistintos = {};
+          for (var z = sp.ini; z < sp.fin; z++) {
+            if (slides[z].tipo === "contenido" && slides[z].titulo) {
+              temasDistintos[slides[z].titulo.replace(/\s*\(continuación\)\s*$/, "")] = 1;
+            }
+          }
+          if (Object.keys(temasDistintos).length < 4) continue;
+          slides.splice(sp.fin - 2, 2, { tipo: "dos_columnas",
+            titulo: sp.titSec || a.kicker || a.titulo, kicker: sp.titSec ? null : (a.kicker || null),
+            izquierda: { titulo: a.titulo, puntos: (a.puntos || []).filter(function (x) { return !!x; }) },
+            derecha: { titulo: b.titulo, puntos: (b.puntos || []).filter(function (x) { return !!x; }) } });
+        }
+      })();
+      /* PORTADA CON LAS ÁREAS: si el documento no trae subtítulo
+         propio, la portada se compone con las áreas del documento
+         (los títulos de sus secciones, tal como el Word los trae):
+         anuncia el recorrido completo sin inventar nada. */
+      var por0 = slides[0];
+      if (por0 && (por0.tipo === "portada" || por0.tipo === "portada_imagen") && !por0.subtitulo) {
+        var areasPortada = [];
+        slides.forEach(function (s) { if (s.tipo === "seccion" && s.titulo) areasPortada.push(s.titulo); });
+        if (areasPortada.length >= 2) por0.subtitulo = areasPortada.join(" · ");
+      }
+      /* CIERRE COMPUESTO: si el documento no trae su propio
+         párrafo de cierre y tiene varias áreas, la presentación
+         cierra recapitulando SOLO las áreas del documento (en el
+         deck de referencia, el cierre resume las tres áreas). */
+      var hayCierre = slides.some(function (s) { return s.tipo === "cierre"; });
+      if (!hayCierre) {
+        var areasCierre = [];
+        slides.forEach(function (s) {
+          if (s.tipo === "seccion" && s.titulo) areasCierre.push(s.titulo.replace(/^\d{1,2}\s*[.)]\s*/, ""));
+        });
+        if (areasCierre.length >= 2) {
+          var txtCierre = areasCierre.length === 2 ? areasCierre.join(" y ")
+            : areasCierre.slice(0, -1).join(", ") + " y " + areasCierre[areasCierre.length - 1];
+          slides.push({ tipo: "cierre", titulo: "Cierre", texto: txtCierre + "." });
         }
       }
       return slides;
@@ -1134,7 +1461,7 @@
       var vistas = {}, etapas = [];
       espec.forEach(function (d) {
         var clave = (d.titulo || "").replace(/\s*\(continuación\)\s*$/, "");
-        if (clave && d.tipo !== "portada" && d.tipo !== "portada_imagen" && !vistas[clave]) {
+        if (clave && d.tipo !== "portada" && d.tipo !== "portada_imagen" && d.tipo !== "cierre" && !vistas[clave]) {
           vistas[clave] = 1; etapas.push(clave);
         }
       });
@@ -1289,11 +1616,17 @@
         return Math.max(1.4, h * factorDens);
       }
       var altoSola = Math.max(1.4, yFinBase - yIniBase);
+      /* La unidad se mide al ancho REAL de su columna: un párrafo
+         que a todo ancho «cabe» pero en su columna se sale de la
+         diapositiva se reparte por oraciones (o por palabras si es
+         una sola frase dictada) en unidades que sí caben. */
+      var linMaxU = Math.max(2, Math.floor((altoSola - 0.9) / 0.36));
+      var cplU = Math.max(8, Math.floor(anchoTxt * 72 / (17 * 0.57)));
       var planos = [];
       unidades.forEach(function (u) {
-        if (altoUnidadBase(u, ANCHO_UTIL - 0.52) > altoSola) {
+        if (altoUnidadBase(u, anchoTxt) > altoSola) {
           var titU = typeof u === "string" ? null : u.titulo;
-          partirTexto(textoUnidad(u), 880).forEach(function (tr, ix) {
+          partirTexto(textoUnidad(u), Math.max(120, linMaxU * cplU)).forEach(function (tr, ix) {
             planos.push(ix === 0 && titU ? { titulo: titU, texto: tr } : tr);
           });
         } else planos.push(u);
@@ -1455,11 +1788,19 @@
       var izq = (((d.izquierda || {}).puntos) || []).filter(function (t) { return !!t; });
       var der = (((d.derecha || {}).puntos) || []).filter(function (t) { return !!t; });
       if (!izq.length && !der.length) return [d];
+      /* El alto disponible para los puntos descuenta los renglones
+         que ocupa el título más largo de las dos columnas, y cada
+         punto se mide con el alto que de verdad dibujan las
+         viñetas (líneas a 17 pt + su espacio entre párrafos). */
+      var linTitMax = Math.max(
+        lineasEnAncho((d.izquierda || {}).titulo || "", 5.25, 25),
+        lineasEnAncho((d.derecha || {}).titulo || "", 5.25, 25));
+      var dispCol = Math.max(1.6, 3.75 - linTitMax * 0.44);
       function tomarCol(unidades, i) {
         var grupo = [], alto = 0;
         while (i < unidades.length) {
-          var h = 0.3 + lineasEnAncho(unidades[i], 5.26, 17) * 0.34;
-          if (grupo.length && alto + h > 3.05) break;
+          var h = 0.14 + lineasEnAncho(unidades[i], 5.26, 17) * 0.30;
+          if (grupo.length && alto + h > dispCol) break;
           grupo.push(unidades[i]); alto += h; i++;
         }
         return { grupo: grupo, i: i };
@@ -1830,8 +2171,14 @@
             var col = d[par[0]] || {}, x = X0 + par[1] * (ANCHO_UTIL / 2 + 0.15);
             var wCol = ANCHO_UTIL / 2 - 0.15;
             opRect(ops, x, yCab2 + 1.15, wCol, Y_LINEA - yCab2 - 1.5, T.tarjeta, true, { sombra: true });
-            if (col.titulo) opTexto(ops, x + 0.32, yCab2 + 1.42, wCol - 0.6, 0.55, [{ runs: [[col.titulo, 25, T.carbon, true]] }]);
-            if (col.puntos && col.puntos.length) opVinetas(ops, T, x + 0.32, yCab2 + (col.titulo ? 2.15 : 1.52), wCol - 0.6, 3.2, col.puntos, 17, 8);
+            /* El título de la columna se MIDE: si ocupa dos o tres
+               renglones, las viñetas bajan lo que el título creció
+               (antes arrancaban a un alto fijo y se encimaban con
+               la última línea del título). */
+            var linTitC = col.titulo ? lineasEnAncho(col.titulo, wCol - 0.6, 25) : 0;
+            if (col.titulo) opTexto(ops, x + 0.32, yCab2 + 1.42, wCol - 0.6, linTitC * 0.44 + 0.1, [{ runs: [[col.titulo, 25, T.carbon, true]] }]);
+            var yPunC = yCab2 + (col.titulo ? 1.42 + linTitC * 0.44 + 0.18 : 1.52);
+            if (col.puntos && col.puntos.length) opVinetas(ops, T, x + 0.32, yPunC, wCol - 0.6, (Y_LINEA - 0.35) - yPunC - 0.15, col.puntos, 17, 8);
           });
           opPieBase(ops, T);
           break;
