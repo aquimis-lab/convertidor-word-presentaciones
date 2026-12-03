@@ -1,0 +1,2443 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>PixelAndina · Generador de presentaciones</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&family=Work+Sans:ital,wght@0,400;0,600;0,700;1,700&family=Open+Sans:wght@400;700&display=swap" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --bg-soft: #f7f7f9;
+        --card: #ffffff;
+        --ink: #101014;
+        --ink-2: #5c5c66;
+        --line: #e6e6ec;
+        --brand: #4f46e5;
+        --brand-2: #7c3aed;
+        --brand-soft: #eef0fe;
+        --dark: #101014;
+        --ok: #15803d;
+        --ok-bg: #e8f6ec;
+        --err: #b91c1c;
+        --err-bg: #fdeeee;
+        --wait-bg: #ececf1;
+        --drop-bg: #fbfbfc;
+        --shadow: 0 1px 2px rgba(16,16,20,.05), 0 18px 44px rgba(16,16,20,.09);
+        --shadow-sm: 0 1px 2px rgba(16,16,20,.05), 0 8px 24px rgba(16,16,20,.06);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #121215;
+          --bg-soft: #17171b;
+          --card: #1d1d21;
+          --ink: #f4f4f5;
+          --ink-2: #a7a7b0;
+          --line: #2e2e34;
+          --brand-soft: #262650;
+          --ok-bg: #14301d;
+          --err-bg: #3a1717;
+          --wait-bg: #26262c;
+          --drop-bg: #18181c;
+          --shadow: 0 1px 2px rgba(0,0,0,.4), 0 18px 44px rgba(0,0,0,.4);
+          --shadow-sm: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Archivo", "Segoe UI", system-ui, -apple-system, sans-serif;
+        line-height: 1.5;
+      }
+      button { font-family: inherit; }
+      /* ---------- barra superior ---------- */
+      .topbar {
+        display: flex; align-items: center; gap: 14px;
+        max-width: 1180px; margin: 0 auto; padding: 16px 22px;
+      }
+      .brandmark { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+      .brandmark .word { font-size: 21px; font-weight: 900; letter-spacing: -0.02em; }
+      .brandmark .word span { color: var(--brand); }
+      .topbar .spacer { flex: 1; }
+      .topbtn {
+        background: var(--card); color: var(--ink); border: 1.5px solid var(--line);
+        font-size: 14.5px; font-weight: 700; padding: 9px 18px; border-radius: 999px;
+        min-height: 42px; cursor: pointer;
+      }
+      .topbtn:hover { border-color: var(--ink-2); }
+      .topbtn.solid { background: var(--dark); color: #fff; border-color: var(--dark); }
+      @media (prefers-color-scheme: dark) { .topbtn.solid { background: #f4f4f5; color: #101014; border-color: #f4f4f5; } }
+      .userchip { font-size: 13.5px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
+      .userchip .dot { width: 9px; height: 9px; border-radius: 99px; background: var(--ok); display: inline-block; }
+      .userchip strong { color: var(--ink); }
+      /* ---------- héroe ---------- */
+      .hero { max-width: 1180px; margin: 0 auto; padding: 34px 22px 8px; text-align: center; }
+      .hero h1 {
+        font-size: clamp(38px, 6.2vw, 66px); line-height: 1.04; letter-spacing: -0.03em;
+        font-weight: 900; margin: 0 auto 16px; max-width: 15em;
+      }
+      .hero .sub { font-size: clamp(16px, 2.2vw, 19px); color: var(--ink-2); max-width: 56ch; margin: 0 auto; }
+      .hero.compact { padding-top: 14px; text-align: left; }
+      .hero.compact h1 { font-size: clamp(30px, 4.4vw, 44px); margin-left: 0; }
+      .hero.compact .sub { margin-left: 0; }
+      /* ---------- rejilla héroe: acceso + vista previa ---------- */
+      .hero-grid {
+        max-width: 1080px; margin: 38px auto 0; padding: 0 22px;
+        display: grid; grid-template-columns: 1.02fr 0.98fr; gap: 26px; align-items: stretch;
+      }
+      .panel {
+        background: var(--card); border: 1px solid var(--line); border-radius: 22px;
+        box-shadow: var(--shadow); padding: 26px;
+      }
+      .panel h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 6px; }
+      .panel .txt { font-size: 14.5px; color: var(--ink-2); margin: 0 0 6px; }
+      .gate-lab { display: block; font-size: 13px; font-weight: 700; color: var(--ink-2); margin: 14px 0 6px; }
+      .gate-in {
+        width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--drop-bg);
+        border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 13px; min-height: 46px;
+      }
+      .gate-in:focus { outline: none; border-color: var(--brand); }
+      .gate-err { font-size: 14px; color: var(--err); background: var(--err-bg); border-radius: 10px; padding: 10px 13px; margin: 16px 0 0; }
+      .gate-btn {
+        width: 100%; margin-top: 20px; background: var(--brand); color: #fff; border: none;
+        font-size: 16px; font-weight: 800; padding: 13px 20px; border-radius: 999px;
+        min-height: 50px; cursor: pointer;
+      }
+      .gate-btn:hover { filter: brightness(1.08); }
+      .gate-btn:disabled { opacity: .6; cursor: wait; }
+      .gate-note { font-size: 12.5px; color: var(--ink-2); margin: 14px 0 0; }
+      /* vista previa oscura, estilo panel de ejemplo */
+      .preview { background: #101014; color: #fff; border-radius: 22px; padding: 24px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }
+      .preview .pk { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: #b9b9c7; display: flex; align-items: center; gap: 8px; }
+      .preview .pk i { width: 8px; height: 8px; border-radius: 3px; background: #e70033; display: inline-block; }
+      .mini { border-radius: 12px; overflow: hidden; }
+      .mini-roja { background: #e70033; padding: 18px 18px 14px; position: relative; min-height: 118px; }
+      .mini-roja .mt { font-family: "Work Sans", sans-serif; font-weight: 700; font-size: 24px; line-height: 1.12; max-width: 75%; }
+      .mini-roja .mlogo { position: absolute; right: 14px; bottom: 10px; font-family: "Work Sans", sans-serif; font-weight: 700; font-style: italic; font-size: 19px; }
+      .mini-roja .mlogo b { color: #8dc63f; font-weight: 700; }
+      .mini-cont { background: #fff; color: #051c2c; padding: 14px 16px; }
+      .mini-cont .ct { font-family: "Work Sans", sans-serif; font-weight: 700; font-size: 15px; border-left: 5px solid #8dc63f; padding-left: 8px; margin-bottom: 10px; }
+      .mini-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .mini-cards i { display: block; background: #e9eef3; border-radius: 8px; height: 44px; position: relative; }
+      .mini-cards i::after { content: ""; position: absolute; left: 8px; right: 8px; top: 10px; height: 5px; border-radius: 3px; background: #c3cedb; box-shadow: 0 10px 0 #d8dfe8, 0 20px 0 #e3e9f0; }
+      .preview .cap { font-size: 13px; color: #b9b9c7; margin: 0; }
+      /* pasos */
+      .pasos-strip {
+        max-width: 1080px; margin: 34px auto 0; padding: 0 22px 10px;
+        display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+      }
+      .paso-card { border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; background: var(--card); box-shadow: var(--shadow-sm); }
+      .paso-card .n { width: 30px; height: 30px; border-radius: 99px; background: var(--brand-soft); color: var(--brand); font-weight: 900; display: flex; align-items: center; justify-content: center; font-size: 14px; margin-bottom: 8px; }
+      .paso-card .t { font-weight: 800; font-size: 15px; }
+      .paso-card .d { font-size: 13.5px; color: var(--ink-2); margin-top: 2px; }
+      /* ---------- estudio (tras iniciar sesión) ---------- */
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 10px 22px 64px; }
+      [hidden] { display: none !important; }
+      h2.sec { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; margin: 36px 0 12px; }
+      h2.sec small { display: block; font-size: 13.5px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; margin-top: 3px; }
+      /* compositor estilo Koko */
+      .composer { background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); padding: 20px; }
+      .drop {
+        border: 2px dashed var(--line); border-radius: 16px; background: var(--drop-bg);
+        padding: 30px 20px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+      }
+      .drop:hover, .drop:focus-visible { border-color: var(--brand); outline: none; }
+      .drop.drag { border-color: var(--brand); background: var(--brand-soft); }
+      .drop .grande { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
+      .drop .chico { font-size: 13.5px; color: var(--ink-2); margin: 0; }
+      .composer-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+      .pillgroup { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .pillgroup .glab { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin-right: 2px; }
+      .pill {
+        background: var(--card); color: var(--ink); border: 1.5px solid var(--line); border-radius: 999px;
+        font-size: 13.5px; font-weight: 700; padding: 8px 14px; min-height: 38px; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 7px;
+      }
+      .pill .sw { width: 12px; height: 12px; border-radius: 4px; display: inline-block; border: 1px solid rgba(0,0,0,.12); }
+      .pill[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+      .pill.static { cursor: default; color: var(--ink-2); }
+      .composer-bar .spacer { flex: 1; }
+      .gobtn {
+        width: 54px; height: 54px; border-radius: 99px; border: none; cursor: pointer;
+        background: var(--dark); color: #fff; display: flex; align-items: center; justify-content: center;
+        box-shadow: var(--shadow-sm);
+      }
+      @media (prefers-color-scheme: dark) { .gobtn { background: #f4f4f5; color: #101014; } }
+      .gobtn:hover { transform: translateY(-1px); }
+      /* motor: cajas de capacidades */
+      .motor { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .motor .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow-sm); }
+      .motor .box .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+      .motor .box .t { font-weight: 800; font-size: 15px; margin-bottom: 3px; }
+      .motor .box .d { font-size: 13.5px; color: var(--ink-2); }
+      /* ---------- cola ---------- */
+      .vacio { border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 22px; color: var(--ink-2); font-size: 14.5px; text-align: center; }
+      .job { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-sm); padding: 18px; margin-bottom: 14px; }
+      .job-top { display: flex; gap: 12px; align-items: flex-start; }
+      .job .fic { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 10px; background: var(--brand-soft); display: flex; align-items: center; justify-content: center; color: var(--brand); }
+      .job .meta { flex: 1 1 auto; min-width: 0; }
+      .job .fname { font-weight: 800; font-size: 16px; overflow-wrap: anywhere; }
+      .job .fsub { font-size: 13px; color: var(--ink-2); margin-top: 1px; }
+      .chip { flex: 0 0 auto; font-size: 12.5px; font-weight: 800; padding: 5px 11px; border-radius: 999px; background: var(--wait-bg); color: var(--ink-2); white-space: nowrap; }
+      .chip.listo { background: var(--ok-bg); color: var(--ok); }
+      .chip.error { background: var(--err-bg); color: var(--err); }
+      .chip.conv { background: var(--brand-soft); color: var(--brand); }
+      .job .quitar { flex: 0 0 auto; background: none; border: none; color: var(--ink-2); cursor: pointer; font: inherit; font-size: 13px; padding: 8px; min-height: 36px; min-width: 36px; border-radius: 8px; }
+      .job .quitar:hover { color: var(--err); }
+      .barra { height: 6px; border-radius: 99px; background: var(--wait-bg); overflow: hidden; margin-top: 14px; display: none; }
+      .barra.on { display: block; }
+      .barra i { display: block; height: 100%; width: 40%; background: var(--brand); border-radius: 99px; animation: desliza 1.1s ease-in-out infinite alternate; }
+      @keyframes desliza { from { margin-left: 0; } to { margin-left: 60%; } }
+      @media (prefers-reduced-motion: reduce) { .barra i { animation: none; width: 100%; } }
+      .job .paso { font-size: 13.5px; color: var(--ink-2); margin-top: 10px; }
+      .job .fallo { font-size: 14px; color: var(--err); margin-top: 10px; }
+      .thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 14px 2px 4px; scrollbar-width: thin; }
+      .thumbs figure { margin: 0; flex: 0 0 auto; }
+      .thumbs img { width: 168px; height: 94px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+      .thumbs figcaption { font-size: 11.5px; color: var(--ink-2); margin-top: 4px; text-align: center; }
+      .descargas { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+      .dl {
+        display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 800;
+        font-size: 15px; padding: 12px 20px; border-radius: 999px; min-height: 48px;
+        cursor: pointer; border: none;
+      }
+      .dl.pptx { background: var(--brand); color: #fff; }
+      .dl.pdf { background: var(--card); color: var(--ink); border: 1.5px solid var(--line); }
+      .dl .fmt { font-size: 12px; font-weight: 600; opacity: .75; }
+      .dl:hover { filter: brightness(1.07); }
+      .dl-nota { flex-basis: 100%; font-size: 13.5px; color: var(--ok); font-weight: 600; }
+      .dl-nota:empty { display: none; }
+      /* ---------- guía ---------- */
+      .guia { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .regla { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow-sm); }
+      .regla .rt { font-weight: 800; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+      .regla .rt .tag { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--brand-soft); color: var(--brand); padding: 3px 8px; border-radius: 99px; }
+      .regla p { margin: 0; font-size: 14px; color: var(--ink-2); }
+      .regla code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; background: var(--wait-bg); padding: 1px 6px; border-radius: 6px; color: var(--ink); }
+      /* ---------- cuenta ---------- */
+      .cuenta { margin-top: 36px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow-sm); padding: 18px; }
+      .cuenta-txt { font-size: 14px; color: var(--ink-2); }
+      .cuenta-btn { margin-left: 12px; background: none; border: 1.5px solid var(--line); color: var(--ink); font-size: 13.5px; font-weight: 700; padding: 8px 14px; border-radius: 999px; min-height: 40px; cursor: pointer; }
+      .cuenta-btn:hover { border-color: var(--ink-2); }
+      .cambiar { max-width: 420px; margin-top: 6px; }
+      .cambiar .gate-btn { width: auto; padding: 12px 24px; }
+      .cambiar-ok { font-size: 14px; color: var(--ok); background: var(--ok-bg); border-radius: 10px; padding: 10px 13px; margin: 16px 0 0; }
+
+      /* historial / registro */
+      .hist-resumen { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+      .hist-resumen .hchip { font-size:13px; font-weight:700; background:var(--brand-soft); color:var(--brand); border-radius:999px; padding:6px 12px; }
+      .hist-item { display:flex; gap:12px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin-bottom:10px; box-shadow:var(--shadow-sm); }
+      .hist-item .hav { flex:0 0 auto; width:38px; height:38px; border-radius:99px; background:var(--brand-soft); color:var(--brand); font-weight:900; display:flex; align-items:center; justify-content:center; font-size:14px; }
+      .hist-item .hmeta { flex:1 1 auto; min-width:0; }
+      .hist-item .htxt { font-size:14.5px; overflow-wrap:anywhere; }
+      .hist-item .hsub { font-size:13px; color:var(--ink-2); margin-top:2px; }
+      .forcebox { border:2px solid var(--brand); background:var(--brand-soft); border-radius:18px; padding:20px; margin-bottom:20px; }
+      .forcebox h3 { margin:0 0 6px; font-size:18px; font-weight:800; }
+      .forcebox p { margin:0 0 6px; font-size:14px; color:var(--ink-2); }
+      .forcebox .cambiar { max-width:420px; }
+      footer { margin-top: 44px; font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 16px; }
+      @media (max-width: 900px) {
+        .hero-grid { grid-template-columns: 1fr; }
+        .motor { grid-template-columns: 1fr 1fr; }
+        .pasos-strip { grid-template-columns: 1fr; }
+      }
+      @media (max-width: 720px) {
+        .guia { grid-template-columns: 1fr; }
+        .motor { grid-template-columns: 1fr; }
+        .wrap { padding: 6px 16px 48px; }
+        .hero { padding: 24px 16px 4px; }
+        .hero-grid, .pasos-strip { padding-left: 16px; padding-right: 16px; }
+        .job-top { flex-wrap: wrap; }
+        .topbar { padding: 14px 16px; }
+        .userchip .uname { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brandmark" href="#" id="brandHome" aria-label="PixelAndina">
+        <svg width="36" height="26" viewBox="0 0 44 30" aria-hidden="true">
+          <defs>
+            <linearGradient id="paGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#7C3AED"/>
+            </linearGradient>
+          </defs>
+          <g fill="url(#paGrad)">
+            <rect x="2" y="22" width="5" height="5"/><rect x="8" y="17" width="5" height="5"/><rect x="14" y="12" width="5" height="5"/><rect x="14" y="22" width="5" height="5"/>
+            <rect x="20" y="7" width="5" height="5"/><rect x="20" y="17" width="5" height="5"/><rect x="26" y="12" width="5" height="5"/>
+            <rect x="26" y="22" width="5" height="5"/><rect x="32" y="17" width="5" height="5"/><rect x="38" y="22" width="5" height="5"/>
+          </g>
+        </svg>
+        <span class="word">Pixel<span>Andina</span></span>
+      </a>
+      <span class="spacer"></span>
+      <span class="userchip" id="userChip" hidden><span class="dot"></span><span class="uname">Sesión de <strong id="chipUser"></strong></span></span>
+      <button type="button" class="topbtn" id="btnTopCambiar" hidden>Cambiar contraseña</button>
+      <button type="button" class="topbtn solid" id="btnTopSesion">Iniciar sesión</button>
+    </header>
+
+    <!-- Portada pública: héroe + acceso obligatorio + vista previa -->
+    <div id="landing">
+      <section class="hero">
+        <h1>Generador de presentaciones</h1>
+        <p class="sub">Sube tu documento de Word y la página lo lee, lo organiza por etapas y lo diseña con tu plantilla: PowerPoint editable y PDF listos para descargar. Todo ocurre en tu navegador, sin servicios externos ni costo por cada generación.</p>
+      </section>
+      <div class="hero-grid">
+        <form class="panel" id="gateForm" novalidate>
+          <h2 id="gateTitulo">Inicia sesión para crear</h2>
+          <p class="txt" id="gateTexto">Solo puede ingresar el equipo de Formación, con la misma cuenta de la Oficina Virtual (usuario en formato nombre.apellido, por ejemplo anthony.quimis). Sin iniciar sesión no se puede generar ninguna presentación.</p>
+          <label class="gate-lab" for="gateUser">Usuario</label>
+          <input class="gate-in" id="gateUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" />
+          <label class="gate-lab" for="gatePass">Contraseña</label>
+          <input class="gate-in" id="gatePass" type="password" autocomplete="current-password" />
+          <p class="gate-err" id="gateErr" role="alert" hidden></p>
+          <button class="gate-btn" id="gateBtn" type="submit">Iniciar sesión</button>
+          <p class="gate-note">Entras con el mismo usuario y contraseña de tu Oficina Virtual. Si tu cuenta todavía no tiene una contraseña personal definida, al ingresar se te pedirá crearla antes de generar, y desde entonces entrarás con ella aquí y en la Oficina Virtual. Cada presentación que generes queda registrada a tu nombre.</p>
+        </form>
+        <div class="preview" aria-hidden="true">
+          <div class="pk"><i></i> Así sale tu presentación · Plantilla Tía go!</div>
+          <div class="mini mini-roja">
+            <div class="mt">Lectura de control de sobretiempo</div>
+            <div class="mlogo">Tía <b>go!</b></div>
+          </div>
+          <div class="mini mini-cont">
+            <div class="ct">Detalle de columnas</div>
+            <div class="mini-cards"><i></i><i></i><i></i></div>
+          </div>
+          <p class="cap">El motor no copia y pega tu documento: lo lee, separa los temas, convierte las tablas en tarjetas legibles y arma una ruta por etapas con imágenes a tamaño completo.</p>
+        </div>
+      </div>
+      <div class="pasos-strip">
+        <div class="paso-card"><div class="n">1</div><div class="t">Inicia sesión</div><div class="d">Con el usuario y la contraseña autorizados.</div></div>
+        <div class="paso-card"><div class="n">2</div><div class="t">Sube tu Word</div><div class="d">La página lo analiza y lo divide en etapas automáticamente.</div></div>
+        <div class="paso-card"><div class="n">3</div><div class="t">Descarga</div><div class="d">PowerPoint editable y PDF en 16:9, con tu plantilla.</div></div>
+      </div>
+    </div>
+
+    <!-- Estudio: solo visible con sesión iniciada -->
+    <main class="wrap" id="app" hidden>
+      <section class="hero compact">
+        <h1>Crea tu presentación</h1>
+        <p class="sub">Suelta tu .docx y el motor lo lee completo: detecta el título, los temas, las tablas, las cifras y las imágenes, y lo adapta a diapositivas claras con la plantilla elegida. Nada de copiar y pegar.</p>
+      </section>
+
+
+      <div class="forcebox" id="forceBox" hidden>
+        <h3>Define tu contraseña personal</h3>
+        <p>Tu cuenta todavía no tiene una contraseña personal definida. Antes de generar, crea la tuya: es la misma cuenta de la Oficina Virtual, así que desde ahora entrarás con tu contraseña personal en ambos lugares.</p>
+        <form class="cambiar" id="formForzar" novalidate>
+          <label class="gate-lab" for="forzarNueva">Contraseña personal nueva</label>
+          <input class="gate-in" id="forzarNueva" type="password" autocomplete="new-password" />
+          <label class="gate-lab" for="forzarNueva2">Confirmar la nueva</label>
+          <input class="gate-in" id="forzarNueva2" type="password" autocomplete="new-password" />
+          <p class="gate-err" id="forzarErr" role="alert" hidden></p>
+          <button class="gate-btn" type="submit">Guardar mi contraseña y continuar</button>
+        </form>
+      </div>
+      <div class="composer">
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Subir documentos de Word">
+          <p class="grande">Arrastra aquí tu archivo .docx</p>
+          <p class="chico">O pulsa el botón redondo para elegirlo. Puedes subir varios: cada uno se convierte solo, en orden.</p>
+          <input type="file" id="fileInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
+        </div>
+        <div class="composer-bar">
+          <div class="pillgroup" role="group" aria-label="Plantilla de las diapositivas">
+            <span class="glab">Plantilla</span>
+            <span id="temasPills"></span>
+          </div>
+          <div class="pillgroup" role="group" aria-label="Número de diapositivas">
+            <span class="glab">Diapositivas</span>
+            <span id="densPills"></span>
+          </div>
+          <span class="pill static" title="Formato de salida">16:9</span>
+          <span class="spacer"></span>
+          <button type="button" class="gobtn" id="goBtn" aria-label="Elegir archivo y generar">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <h2 class="sec">Cómo trabaja el motor<small>Lo que hace la página con tu documento, automáticamente y sin intervención manual.</small></h2>
+      <div class="motor">
+        <div class="box">
+          <div class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
+          <div class="t">Lee y adapta</div>
+          <div class="d">Analiza el texto completo y lo reestructura en portada, secciones y temas. Los párrafos largos se reparten en varias diapositivas para que nada se corte.</div>
+        </div>
+        <div class="box">
+          <div class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 9v12"/></svg></div>
+          <div class="t">Tablas legibles</div>
+          <div class="d">Una tabla de término y definición se convierte en tarjetas horizontales, repartidas en las diapositivas que hagan falta. Nunca se pega como foto ni como bloque.</div>
+        </div>
+        <div class="box">
+          <div class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M18 6h2"/><path d="M4 12h4"/><path d="M12 12h8"/><path d="M4 18h13"/></svg></div>
+          <div class="t">Flujo por etapas</div>
+          <div class="d">Si el documento trae varios temas, la presentación abre con una diapositiva de ruta que muestra el recorrido completo, etapa por etapa.</div>
+        </div>
+        <div class="box">
+          <div class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg></div>
+          <div class="t">Imágenes completas</div>
+          <div class="d">Las capturas anchas ocupan su propia diapositiva a tamaño legible y las fotos acompañan a su tema, nunca como miniatura perdida en una esquina.</div>
+        </div>
+      </div>
+
+      <h2 class="sec">Tus presentaciones</h2>
+      <div id="cola">
+        <div class="vacio" id="vacio">Todavía no hay documentos en la cola. Cuando subas el primero, aquí verás su avance, la vista previa de cada diapositiva y sus botones de descarga.</div>
+      </div>
+
+
+      <h2 class="sec" id="histTitulo">Mi historial<small id="histSub">Aquí quedan registradas las presentaciones que generas.</small></h2>
+      <div id="historial"><div class="vacio">Todavía no hay generaciones registradas.</div></div>
+
+      <h2 class="sec">Cómo preparar tu Word<small>El motor también trabaja con documentos sin estilos: si no detecta encabezados, deduce la estructura del propio texto.</small></h2>
+      <div class="guia">
+        <div class="regla">
+          <div class="rt">Título del documento <span class="tag">Portada</span></div>
+          <p>El estilo <strong>Título</strong> de Word (o el primer párrafo) da el título de la presentación. Con la plantilla base, la presentación abre con la portada del logo y el título va en la diapositiva roja que sigue.</p>
+        </div>
+        <div class="regla">
+          <div class="rt">Encabezado 1 y 2 <span class="tag">Secciones y temas</span></div>
+          <p>Cada Encabezado 1 abre una sección con su diapositiva separadora y cada Encabezado 2 crea un tema. Esos títulos alimentan la diapositiva de ruta por etapas.</p>
+        </div>
+        <div class="regla">
+          <div class="rt">Tablas de dos columnas <span class="tag">Glosario</span></div>
+          <p>Una tabla de término y definición se presenta como tarjetas: el término en rojo a la izquierda y su definición completa a la derecha, sin recortes.</p>
+        </div>
+        <div class="regla">
+          <div class="rt">Cifras con dos puntos <span class="tag">Datos</span></div>
+          <p>Líneas como <code>120: locales en el país</code> o <code>95 %: de cumplimiento</code> se agrupan en una diapositiva de datos (hasta 4 cifras).</p>
+        </div>
+        <div class="regla">
+          <div class="rt">Listas numeradas <span class="tag">Pasos</span></div>
+          <p>Una lista numerada se convierte en tarjetas de pasos con el número grande; dos Encabezado 3 con sus listas se presentan en dos columnas.</p>
+        </div>
+        <div class="regla">
+          <div class="rt">Fotos y capturas <span class="tag">Imagen</span></div>
+          <p>Las fotos del documento acompañan a su tema y las capturas anchas se muestran a pantalla casi completa para que se lean. El contenido sale de tu documento: no se inventan cifras ni textos.</p>
+        </div>
+      </div>
+
+      <div class="cuenta" id="cuentaBox">
+        <span class="cuenta-txt">Sesión iniciada como <strong id="cuentaUser"></strong></span>
+        <button type="button" class="cuenta-btn" id="btnCambiar">Cambiar contraseña</button>
+        <button type="button" class="cuenta-btn" id="btnSalir">Cerrar sesión</button>
+        <form class="cambiar" id="formCambiar" hidden novalidate>
+          <label class="gate-lab" for="passActual">Contraseña actual</label>
+          <input class="gate-in" id="passActual" type="password" autocomplete="current-password" />
+          <label class="gate-lab" for="passNueva">Contraseña nueva</label>
+          <input class="gate-in" id="passNueva" type="password" autocomplete="new-password" />
+          <label class="gate-lab" for="passNueva2">Confirmar la nueva</label>
+          <input class="gate-in" id="passNueva2" type="password" autocomplete="new-password" />
+          <p class="gate-err" id="cambiarErr" role="alert" hidden></p>
+          <p class="cambiar-ok" id="cambiarOk" hidden>Contraseña actualizada. La próxima vez entra con la nueva.</p>
+          <button class="gate-btn" type="submit">Guardar la nueva contraseña</button>
+        </form>
+      </div>
+
+      <footer>PixelAndina · Generador de presentaciones — Salida: PowerPoint (.pptx) editable y PDF, en 16:9, con la plantilla que elijas.</footer>
+    </main>
+
+    <script>
+    "use strict";
+    /* ================================================================
+       PixelAndina · Generador de presentaciones
+       Motor 100 % local: lee el .docx en el navegador del visitante,
+       lo ANALIZA y lo ADAPTA a diapositivas (no copia y pega): deduce
+       la estructura aunque el Word no use estilos, convierte las
+       tablas en tarjetas legibles, reparte los textos largos en
+       varias diapositivas, muestra las capturas a tamaño completo y
+       abre con una ruta por etapas cuando hay varios temas.
+       La conversión es 100 % local; el acceso y el registro de
+       generaciones usan las cuentas compartidas de la Oficina
+       Virtual (Firebase). Sin cuentas de IA y sin costo por
+       generación.
+       ================================================================ */
+
+    var ANCHO = 13.333, ALTO = 7.5;
+
+    /* Temas de marca de las DIAPOSITIVAS (la web es PixelAndina; la
+       plantilla base de Tía go! sigue siendo la salida por defecto). */
+    var TEMAS = {
+      "base": {
+        nombre: "Tía go! · Plantilla base", corto: "Tía go!", marca: "Tía go!",
+        desc: "La plantilla oficial de la presentación base (Forticash): Carmesí #e70033, Work Sans, franjas pastel y línea roja con el logo.",
+        principal: "E70033", acento: "122359", fondo: "FFFFFF", superficie: "FFFFFF",
+        texto: "051C2C", secundario: "5F656E", borde: "D9DEE5",
+        sobre_principal: "FFFFFF", sobre_principal_suave: "FFD7DA", fuente: "Work Sans",
+        plantilla: "base",
+        rojo: "E70033", lima: "8DC63F", carbon: "051C2C", tarjeta: "E9EEF3",
+        grisSeccion: "3D3D3D", vineta: "122359", kickerColor: "004AAD", kickerFuente: "Open Sans",
+        amarillo: "FCE9A8", grisPortada: "F3F3F3", degA: "EAF6EF", degB: "FFFFFF"
+      },
+      "pixelandina": {
+        nombre: "PixelAndina", corto: "PixelAndina", marca: "PixelAndina", desc: "Índigo y violeta Dos Cumbres sobre fondo blanco limpio.",
+        principal: "4F46E5", acento: "7C3AED", fondo: "F5F5FA", superficie: "FFFFFF",
+        texto: "111827", secundario: "6B7280", borde: "DDD6FE",
+        sobre_principal: "FFFFFF", sobre_principal_suave: "E0E7FF", fuente: "Calibri"
+      },
+      "generico": {
+        nombre: "Genérico", corto: "Genérico", marca: "", desc: "Neutro, sin marca: gris oscuro y azul sobrio.",
+        principal: "1F2937", acento: "2563EB", fondo: "F9FAFB", superficie: "FFFFFF",
+        texto: "111827", secundario: "6B7280", borde: "D1D5DB",
+        sobre_principal: "FFFFFF", sobre_principal_suave: "D1D5DB", fuente: "Calibri"
+      }
+    };
+    var temaActual = "base";
+
+    /* Nivel de detalle: controla cuánto contenido va por diapositiva.
+       «Detallado» reparte más (ideal para capacitación); «Breve»
+       concentra en menos diapositivas, más llenas. */
+    var DENSIDADES = {
+      breve:     { etiqueta: "Pocas",      resumen: "pocas diapositivas",      chars: 1250, puntos: 8, glos: 5.05, def: 680, pasos: 10, tarjetas: 6 },
+      auto:      { etiqueta: "Automático", resumen: "diapositivas automáticas", chars: 850, puntos: 6, glos: 4.35, def: 500, pasos: 10, tarjetas: 6 },
+      detallado: { etiqueta: "Muchas",     resumen: "muchas diapositivas",     chars: 540,  puntos: 4, glos: 3.30, def: 330, pasos: 6,  tarjetas: 4 }
+    };
+    var densidadActual = "auto";
+    var CFG = DENSIDADES.auto;
+
+    /* ================================================================
+       1) LECTURA DEL .DOCX
+       ================================================================ */
+    function normEstilo(s) {
+      return (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "");
+    }
+    function claseDeParrafo(p) {
+      var pPr = p.getElementsByTagName("w:pPr")[0];
+      var estilo = "", outline = null, numPr = false;
+      if (pPr) {
+        var st = pPr.getElementsByTagName("w:pStyle")[0];
+        if (st) estilo = st.getAttribute("w:val") || "";
+        var ol = pPr.getElementsByTagName("w:outlineLvl")[0];
+        if (ol) outline = parseInt(ol.getAttribute("w:val"), 10);
+        numPr = pPr.getElementsByTagName("w:numPr").length > 0;
+      }
+      var n = normEstilo(estilo);
+      if (n === "title" || n === "titulo") return "titulo";
+      if (n === "subtitle" || n === "subtitulo") return "subtitulo";
+      if (n.indexOf("number") >= 0 || n.indexOf("numer") >= 0) return "numero";
+      var m = n.match(/^(?:heading|encabezado|titre|uberschrift)(\d)$/);
+      if (m) return "h" + m[1];
+      if (outline !== null && !isNaN(outline) && outline <= 2) return "h" + (outline + 1);
+      if (numPr || n.indexOf("list") === 0 || n === "listparagraph" || n === "listadepuntos") return "bullet";
+      return "p";
+    }
+    function textoDeParrafo(p) {
+      var partes = [];
+      var ts = p.getElementsByTagName("w:t");
+      for (var i = 0; i < ts.length; i++) partes.push(ts[i].textContent);
+      return partes.join("").replace(/\s+/g, " ").trim();
+    }
+    function imagenDeParrafo(p, rels) {
+      var blips = p.getElementsByTagName("a:blip");
+      for (var i = 0; i < blips.length; i++) {
+        var rid = blips[i].getAttribute("r:embed") ||
+          blips[i].getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
+        if (rid && rels[rid]) return rels[rid];
+      }
+      return null;
+    }
+    var MIME_IMG = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp" };
+
+    async function leerDocx(file) {
+      var zip;
+      try { zip = await JSZip.loadAsync(file); }
+      catch (e) { throw new Error("El archivo está dañado o no es un documento de Word (.docx) válido."); }
+      var docFile = zip.file("word/document.xml");
+      if (!docFile) throw new Error("El archivo no contiene un documento de Word válido (falta el contenido principal).");
+      var xml = await docFile.async("string");
+      var doc = new DOMParser().parseFromString(xml, "text/xml");
+      if (doc.getElementsByTagName("parsererror").length) throw new Error("No se pudo leer el contenido del documento.");
+
+      var rels = {};
+      var relsFile = zip.file("word/_rels/document.xml.rels");
+      if (relsFile) {
+        var relsDoc = new DOMParser().parseFromString(await relsFile.async("string"), "text/xml");
+        var rs = relsDoc.getElementsByTagName("Relationship");
+        for (var i = 0; i < rs.length; i++) {
+          var target = rs[i].getAttribute("Target") || "";
+          if (/media\//.test(target)) rels[rs[i].getAttribute("Id")] = "word/" + target.replace(/^\.\.\//, "").replace(/^\//, "");
+        }
+      }
+      async function dataUrlDe(ruta) {
+        var f = zip.file(ruta);
+        if (!f) return null;
+        var ext = (ruta.split(".").pop() || "").toLowerCase();
+        if (!MIME_IMG[ext]) return null;
+        var b64 = await f.async("base64");
+        return "data:" + MIME_IMG[ext] + ";base64," + b64;
+      }
+
+      var bloques = [];
+      var body = doc.getElementsByTagName("w:body")[0];
+      if (!body) throw new Error("El documento no tiene contenido legible.");
+      for (var n = 0; n < body.childNodes.length; n++) {
+        var nodo = body.childNodes[n];
+        if (nodo.nodeName === "w:p") {
+          bloques.push({ bloque: { clase: claseDeParrafo(nodo), texto: textoDeParrafo(nodo), imagen: null }, rutaImg: imagenDeParrafo(nodo, rels) });
+        } else if (nodo.nodeName === "w:tbl") {
+          /* La tabla se conserva ESTRUCTURADA (filas y celdas): luego
+             se adapta a glosario o a contenido repartido. Nunca se
+             aplana a texto corrido ni se pega como bloque. */
+          var filasT = [];
+          for (var f = 0; f < nodo.childNodes.length; f++) {
+            var tr = nodo.childNodes[f];
+            if (tr.nodeName !== "w:tr") continue;
+            var filaT = [];
+            for (var c = 0; c < tr.childNodes.length; c++) {
+              var tc = tr.childNodes[c];
+              if (tc.nodeName !== "w:tc") continue;
+              var psT = tc.getElementsByTagName("w:p");
+              var textosT = [];
+              for (var q = 0; q < psT.length; q++) { var tT = textoDeParrafo(psT[q]); if (tT) textosT.push(tT); }
+              filaT.push(textosT.join(" ").replace(/\s+/g, " ").trim());
+            }
+            if (filaT.some(function (x) { return !!x; })) filasT.push(filaT);
+          }
+          if (filasT.length) bloques.push({ bloque: { clase: "tabla", texto: "", imagen: null, filas: filasT }, rutaImg: null });
+        }
+      }
+      var salida = [];
+      var rutasVistas = {};
+      for (var k = 0; k < bloques.length; k++) {
+        var item = bloques[k];
+        if (item.rutaImg) {
+          /* La misma imagen repetida en otro formato (p. ej. PNG y
+             EMF del mismo gráfico) se usa una sola vez. */
+          if (rutasVistas[item.rutaImg]) { item.rutaImg = null; }
+          else {
+            rutasVistas[item.rutaImg] = 1;
+            item.bloque.imagen = await dataUrlDe(item.rutaImg);
+            if (item.bloque.imagen) {
+              try {
+                var imDim = await cargarImg(item.bloque.imagen);
+                if (imDim) { item.bloque.ancho = imDim.naturalWidth; item.bloque.alto = imDim.naturalHeight; }
+              } catch (e) { /* sin dimensiones: se trata como foto */ }
+            }
+          }
+        }
+        if (item.bloque.texto || item.bloque.imagen || (item.bloque.clase === "tabla" && item.bloque.filas && item.bloque.filas.length)) salida.push(item.bloque);
+      }
+      if (!salida.length) throw new Error("El documento no tiene texto ni imágenes para convertir.");
+      return salida;
+    }
+
+    /* ================================================================
+       2) MAPEO ADAPTATIVO: estructura del Word → diapositivas.
+       El contenido sale del documento (no se inventa nada), pero la
+       FORMA se decide aquí: qué es portada, qué es definición, qué
+       tabla va como glosario, qué captura va a pantalla completa…
+       ================================================================ */
+    function esLineaDato(txt) {
+      var m = txt.match(/^(.{1,22}?)\s*[:|]\s+(.+)$/) || txt.match(/^(.{1,22}?)\s+[—–-]\s+(.+)$/);
+      if (!m) return null;
+      var valor = m[1].trim(), etiqueta = m[2].trim();
+      if (!valor || !etiqueta || etiqueta.length < 3) return null;
+      if (/^\d/.test(valor) || /^[$€%]/.test(valor) || valor.split(/\s+/).length <= 2) return { valor: valor, etiqueta: etiqueta };
+      return null;
+    }
+    function separarNota(bloques) {
+      var nota = null, resto = [];
+      bloques.forEach(function (b) {
+        var m = b.texto.match(/^nota\s*:\s*(.+)$/i);
+        if (m && !b.imagen) nota = m[1].trim();
+        else resto.push(b);
+      });
+      return { nota: nota, resto: resto };
+    }
+    function partirTexto(txt, maxC) {
+      if (!txt || txt.length <= maxC) return [txt];
+      var oraciones = txt.match(/[^.!?…]+[.!?…]+["»)]?\s*|[^.!?…]+$/g) || [txt];
+      var trozos = [], actual = "";
+      oraciones.forEach(function (o) {
+        o = o.trim(); if (!o) return;
+        if (actual && (actual.length + 1 + o.length) > maxC) { trozos.push(actual); actual = o; }
+        else actual = actual ? actual + " " + o : o;
+        while (actual.length > maxC) {
+          var corte = actual.lastIndexOf(" ", maxC);
+          if (corte < maxC * 0.5) corte = maxC;
+          trozos.push(actual.slice(0, corte).trim());
+          actual = actual.slice(corte).trim();
+        }
+      });
+      if (actual) trozos.push(actual);
+      return trozos;
+    }
+    function altoFilaGlosario(termino, definicion) {
+      var linDef = Math.max(1, Math.ceil((definicion || "").length / 70));
+      var linTer = Math.max(1, Math.ceil((termino || "").length / 20));
+      return Math.max(0.62, 0.24 + Math.max(linDef, linTer) * 0.33);
+    }
+    function partirSlidesContenido(titulo, kicker, puntos) {
+      var planos = [];
+      (puntos || []).forEach(function (p) {
+        partirTexto(p, 220).forEach(function (t) { if (t) planos.push(t); });
+      });
+      var slides = [], grupo = [], chars = 0;
+      planos.forEach(function (p) {
+        if (grupo.length && (grupo.length >= CFG.puntos || chars + p.length > CFG.chars)) {
+          slides.push({ tipo: "contenido", titulo: titulo, kicker: kicker, puntos: grupo });
+          grupo = []; chars = 0;
+        }
+        grupo.push(p); chars += p.length;
+      });
+      if (grupo.length) slides.push({ tipo: "contenido", titulo: titulo, kicker: kicker, puntos: grupo });
+      return slides;
+    }
+    function slidesDeTabla(titulo, kicker, bloque) {
+      var filas = bloque.filas || [];
+      if (!filas.length) return [];
+      var nCols = 0;
+      filas.forEach(function (f) { if (f.length > nCols) nCols = f.length; });
+      if (nCols === 2 && filas.length >= 2) {
+        var datos = filas.slice(1);
+        var slides = [], grupo = [], alto = 0;
+        datos.forEach(function (f) {
+          var h = altoFilaGlosario(f[0], f[1]);
+          if (grupo.length && alto + h > CFG.glos) {
+            slides.push({ tipo: "glosario", titulo: titulo, kicker: kicker, filas: grupo });
+            grupo = []; alto = 0;
+          }
+          grupo.push({ termino: f[0] || "", definicion: f[1] || "" }); alto += h;
+        });
+        if (grupo.length) slides.push({ tipo: "glosario", titulo: titulo, kicker: kicker, filas: grupo });
+        return slides;
+      }
+      var puntos = [];
+      filas.forEach(function (f) {
+        var t = f.filter(function (x) { return !!x; }).join(" — ");
+        if (t) puntos.push(t);
+      });
+      return partirSlidesContenido(titulo, kicker, puntos);
+    }
+    function clasificar(titulo, kicker, cuerpo, esUltimo) {
+      var segmentos = [], actual = [];
+      cuerpo.forEach(function (b) {
+        if (b.clase === "tabla" || (b.imagen && !b.texto)) {
+          if (actual.length) { segmentos.push(actual); actual = []; }
+          segmentos.push([b]);
+        } else actual.push(b);
+      });
+      if (actual.length) segmentos.push(actual);
+      var salida = [];
+      segmentos.forEach(function (seg, idx) {
+        var ultimo = esUltimo && idx === segmentos.length - 1;
+        if (seg[0].clase === "tabla") salida = salida.concat(slidesDeTabla(titulo, kicker, seg[0]));
+        else salida = salida.concat(clasificarSegmento(titulo, kicker, seg, ultimo));
+      });
+      return salida;
+    }
+    function clasificarSegmento(titulo, kicker, cuerpo, esUltimo) {
+      var sep = separarNota(cuerpo);
+      var nota = sep.nota, resto = sep.resto;
+      var conTexto = resto.filter(function (b) { return b.texto; });
+      var conImagen = resto.filter(function (b) { return b.imagen; });
+
+      var segH3 = [];
+      var actual = null;
+      resto.forEach(function (b) {
+        if (b.clase === "h3") { actual = { titulo: b.texto, puntos: [] }; segH3.push(actual); }
+        else if (actual && b.texto) actual.puntos.push(b.texto);
+      });
+      var antesDeH3 = [];
+      for (var i = 0; i < resto.length; i++) { if (resto[i].clase === "h3") break; if (resto[i].texto) antesDeH3.push(resto[i].texto); }
+      if (segH3.length === 2 && segH3[0].puntos.length && segH3[1].puntos.length && !antesDeH3.length && !conImagen.length) {
+        return [{ tipo: "dos_columnas", titulo: titulo, kicker: kicker,
+          izquierda: { titulo: segH3[0].titulo, puntos: segH3[0].puntos },
+          derecha: { titulo: segH3[1].titulo, puntos: segH3[1].puntos } }];
+      }
+      var datos = [], otros = [];
+      conTexto.forEach(function (b) {
+        var d = (b.clase === "p" || b.clase === "bullet") ? esLineaDato(b.texto) : null;
+        if (d) datos.push(d); else otros.push(b);
+      });
+      if (datos.length >= 2 && datos.length >= otros.length && !conImagen.length) {
+        var res = [];
+        for (var g = 0; g < datos.length; g += 4) {
+          var sDatos = { tipo: "datos", titulo: titulo, kicker: kicker, cifras: datos.slice(g, g + 4) };
+          if (g === 0) {
+            if (nota) sDatos.nota = nota;
+            else if (otros.length) sDatos.nota = otros[0].texto;
+          }
+          res.push(sDatos);
+        }
+        if (otros.length > (nota ? 0 : 1)) {
+          res = res.concat(partirSlidesContenido(titulo, kicker, otros.map(function (b) { return b.texto; })));
+        }
+        return res;
+      }
+      if (conImagen.length) {
+        var im0 = conImagen[0];
+        if (conTexto.length === 1 && conTexto[0].clase === "p") {
+          return [{ tipo: "imagen", titulo: titulo, kicker: kicker, principal: true,
+            puntos: conTexto.map(function (b) { return b.texto; }), imagen: im0.imagen }];
+        }
+        var sImg = { tipo: "imagen", titulo: titulo, kicker: kicker,
+          puntos: conTexto.map(function (b) { return b.texto; }), imagen: im0.imagen };
+        if (im0.ancho && im0.alto && im0.ancho / im0.alto >= 1.6) sImg.captura = true;
+        return [sImg];
+      }
+      if (esUltimo && conTexto.length === 1 && conTexto[0].clase === "p") {
+        return [{ tipo: "cierre", titulo: titulo, texto: conTexto[0].texto }];
+      }
+      var s = { tipo: "contenido", titulo: titulo, kicker: kicker, puntos: conTexto.map(function (b) { return b.texto; }) };
+      if (nota) s.nota = nota;
+      var nums = conTexto.filter(function (b) { return b.clase === "numero"; });
+      var vins = conTexto.filter(function (b) { return b.clase === "bullet"; });
+      var pars = conTexto.filter(function (b) { return b.clase === "p"; });
+      if (conTexto.length === 1 && conTexto[0].clase === "p") s.principal = true;
+      if (nums.length >= 2) {
+        s.pasos = nums.map(function (b) { return b.texto; });
+        if (pars.length) s.intro = pars.map(function (b) { return b.texto; }).join(" ");
+      } else if (vins.length && pars.length) {
+        s.intro = pars.map(function (b) { return b.texto; }).join(" ");
+        s.tarjetas = vins.map(function (b) { return b.texto; });
+      }
+      if (s.principal) return (s.puntos.length || s.nota) ? [s] : [];
+      if (s.pasos && s.pasos.length) {
+        var resP = [];
+        for (var pi = 0; pi < s.pasos.length; pi += CFG.pasos) {
+          var sp = { tipo: "contenido", titulo: titulo, kicker: kicker, puntos: [], pasos: s.pasos.slice(pi, pi + CFG.pasos) };
+          if (pi === 0) { if (s.intro) sp.intro = s.intro; if (s.nota) sp.nota = s.nota; }
+          resP.push(sp);
+        }
+        return resP;
+      }
+      if (s.tarjetas && s.tarjetas.length) {
+        var resT = [];
+        for (var ti = 0; ti < s.tarjetas.length; ti += CFG.tarjetas) {
+          var st = { tipo: "contenido", titulo: titulo, kicker: kicker, puntos: [], tarjetas: s.tarjetas.slice(ti, ti + CFG.tarjetas) };
+          if (ti === 0) { if (s.intro) st.intro = s.intro; if (s.nota) st.nota = s.nota; }
+          resT.push(st);
+        }
+        return resT;
+      }
+      var resC = partirSlidesContenido(titulo, kicker, s.puntos || []);
+      if (s.nota && resC.length) resC[0].nota = s.nota;
+      if (!resC.length && s.nota) return [s];
+      return resC;
+    }
+
+    function limpiarTitulo(t) {
+      return (t || "").replace(/[:：]\s*$/, "").replace(/\s+/g, " ").trim();
+    }
+    function mapear(bloques) {
+      var slides = [];
+      var i = 0;
+      var titulo = null, subtitulo = null, pie = null, imgPortada = null;
+      if (bloques.length && (bloques[0].clase === "titulo" || bloques[0].clase === "h1" || bloques[0].clase === "p")) {
+        titulo = limpiarTitulo(bloques[0].texto); imgPortada = bloques[0].imagen; i = 1;
+      }
+      while (i < bloques.length && bloques[i].clase !== "h1" && bloques[i].clase !== "h2" && bloques[i].clase !== "h3" && bloques[i].clase !== "tabla") {
+        var b = bloques[i];
+        if (b.imagen && b.texto) break;
+        if (b.imagen) {
+          /* Una captura ancha NUNCA va de adorno en la portada: es
+             contenido y merece su propia diapositiva legible. Solo
+             una imagen vertical/cuadrada puede abrir la presentación. */
+          var esCaptura = b.ancho && b.alto && (b.ancho / b.alto) >= 1.6;
+          if (!imgPortada && !subtitulo && !pie && !esCaptura) { imgPortada = b.imagen; i++; continue; }
+          break;
+        }
+        if (b.texto.length > 170) break;
+        if (b.clase === "subtitulo" && !subtitulo) subtitulo = b.texto;
+        else if (!subtitulo) subtitulo = b.texto;
+        else if (!pie) pie = b.texto;
+        else break;
+        i++;
+      }
+      if (!titulo) throw new Error("No se encontró un título en el documento: usa el estilo Título de Word o empieza con un encabezado.");
+      if (imgPortada) slides.push({ tipo: "portada_imagen", titulo: titulo, subtitulo: subtitulo, imagen: imgPortada });
+      else {
+        var por = { tipo: "portada", titulo: titulo };
+        if (subtitulo) por.subtitulo = subtitulo;
+        if (pie) por.pie = pie;
+        slides.push(por);
+      }
+
+      var kickerCtx = null;
+      function esFinGrupo(cl) { return cl === "h1" || cl === "h2"; }
+      while (i < bloques.length) {
+        var b0 = bloques[i];
+        if (b0.clase === "h1") {
+          kickerCtx = b0.texto;
+          var tituloSec = b0.texto; i++;
+          var cuerpo = [], j = i;
+          while (j < bloques.length && !esFinGrupo(bloques[j].clase)) { cuerpo.push(bloques[j]); j++; }
+          var hayMas = j < bloques.length;
+          var esUltimoGrupo = !hayMas;
+          var unParrafo = cuerpo.length === 1 && cuerpo[0].clase === "p" && !cuerpo[0].imagen;
+          if (!cuerpo.length) {
+            slides.push({ tipo: "seccion", titulo: tituloSec });
+          } else if (unParrafo && hayMas && bloques[j].clase === "h2" && cuerpo[0].texto.length <= 170) {
+            slides.push({ tipo: "seccion", titulo: tituloSec, subtitulo: cuerpo[0].texto });
+          } else {
+            slides.push({ tipo: "seccion", titulo: tituloSec });
+            slides = slides.concat(clasificar(tituloSec, null, cuerpo, esUltimoGrupo));
+          }
+          i = j;
+        } else if (b0.clase === "h2" || b0.clase === "h3") {
+          var tit = b0.texto; i++;
+          var cuerpo2 = [], j2 = i;
+          while (j2 < bloques.length && !esFinGrupo(bloques[j2].clase) && bloques[j2].clase !== "h3") { cuerpo2.push(bloques[j2]); j2++; }
+          while (j2 < bloques.length && bloques[j2].clase === "h3") {
+            cuerpo2.push(bloques[j2]); j2++;
+            while (j2 < bloques.length && !esFinGrupo(bloques[j2].clase) && bloques[j2].clase !== "h3") { cuerpo2.push(bloques[j2]); j2++; }
+          }
+          slides = slides.concat(clasificar(tit, kickerCtx, cuerpo2, j2 >= bloques.length));
+          i = j2;
+        } else {
+          var sueltos = [], j3 = i;
+          while (j3 < bloques.length && bloques[j3].clase !== "h1" && bloques[j3].clase !== "h2" && bloques[j3].clase !== "h3") { sueltos.push(bloques[j3]); j3++; }
+          slides = slides.concat(clasificar(kickerCtx || titulo, null, sueltos, j3 >= bloques.length));
+          i = j3;
+        }
+      }
+      return slides;
+    }
+
+    /* Ruta por etapas: si la presentación tiene 3+ temas distintos,
+       se inserta tras la portada una diapositiva con el recorrido
+       completo (los títulos salen del propio documento). */
+    function insertarRuta(espec) {
+      var vistas = {}, etapas = [];
+      espec.forEach(function (d) {
+        if (d.titulo && d.tipo !== "portada" && d.tipo !== "portada_imagen" && !vistas[d.titulo]) {
+          vistas[d.titulo] = 1; etapas.push(d.titulo);
+        }
+      });
+      if (etapas.length >= 3) {
+        espec.splice(1, 0, { tipo: "ruta", titulo: "Ruta de la presentación", etapas: etapas.slice(0, 6) });
+      }
+      return espec;
+    }
+
+    /* ================================================================
+       EMPAQUETADO POR ALTURA (plantilla base). El reparto clásico
+       llenaba cada diapositiva por CANTIDAD de tarjetas, sin medir
+       el texto: una tarjeta con un párrafo largo se desbordaba y se
+       encimaba con las demás, y un párrafo de introducción largo se
+       dibujaba sobre las tarjetas. Aquí cada texto se MIDE (líneas
+       que ocupará en la columna elegida, con el interlineado real
+       del dibujo) y las tarjetas se reparten en las diapositivas
+       que hagan falta para que todo quepa sin salirse: columnas
+       anchas (1 o 2) cuando los textos son largos, introducción
+       larga convertida en contenido propio y ningún ítem más alto
+       que la propia diapositiva.
+       ================================================================ */
+    function lineasEnAncho(txt, anchoIn, tam) {
+      var cpl = Math.max(8, Math.floor(anchoIn * 72 / (tam * 0.52)));
+      return Math.max(1, Math.ceil((txt || "").length / cpl));
+    }
+    function altoIntroBase(intro) {
+      if (!intro) return 0;
+      return lineasEnAncho(intro, ANCHO * 0.9 - 0.3, 17) * 0.35 + 0.14;
+    }
+    function reempacarContenidoBase(d) {
+      var esPasos = !!(d.pasos && d.pasos.length);
+      var items = esPasos ? d.pasos.slice()
+        : (d.tarjetas && d.tarjetas.length) ? d.tarjetas.slice() : (d.puntos || []).slice();
+      var intro = d.intro || "";
+      if (intro && intro.length > 180) {
+        /* Introducción larga: deja de ser franja decorativa y pasa
+           a ser contenido medido, delante de las tarjetas. */
+        items = partirTexto(intro, 700).concat(items);
+        intro = "";
+      }
+      var salida = [];
+      if (!items.length) {
+        if (intro || d.nota) {
+          var s0 = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [] };
+          if (intro) s0.intro = intro;
+          if (d.nota) s0.nota = d.nota;
+          salida.push(s0);
+        }
+        return salida;
+      }
+      var anchoUtil = ANCHO * 0.9, yLinea = ALTO * 0.87;
+      var maxLen = 0;
+      items.forEach(function (t) { if (t.length > maxLen) maxLen = t.length; });
+      var cols = maxLen > 520 ? 1 : maxLen > 200 ? 2 : 3;
+      if (cols > items.length) cols = items.length;
+      var gap = esPasos ? 0.28 : 0.3;
+      var wC = (anchoUtil - (cols - 1) * gap) / cols;
+      var anchoTxt = wC - (esPasos ? 0.44 : 0.52);
+      var baseItem = esPasos ? 1.16 : 0.38;
+      var linH = esPasos ? 0.35 : 0.36;
+      var yIniBase = (d.kicker ? 0.86 : 0.62) + 1.15;
+      var yFinBase = yLinea - 0.35 - (d.nota ? 0.85 : 0);
+      function altoDisp(primera) {
+        return Math.max(1.4, yFinBase - yIniBase - (primera && intro ? altoIntroBase(intro) : 0));
+      }
+      function altoItem(t) { return baseItem + lineasEnAncho(t, anchoTxt, 17) * linH; }
+      /* Un ítem que no cabe ni solo en una diapositiva se parte en
+         trozos que sí caben: nada queda más alto que el área útil. */
+      var dispMax = altoDisp(false);
+      var linMax = Math.max(2, Math.floor((dispMax - baseItem) / linH));
+      var cplMax = Math.max(8, Math.floor(anchoTxt * 72 / (17 * 0.52)));
+      var planos = [];
+      items.forEach(function (t) {
+        if (altoItem(t) > dispMax) partirTexto(t, linMax * cplMax).forEach(function (tr) { planos.push(tr); });
+        else planos.push(t);
+      });
+      /* Filas de `cols` tarjetas: la fila mide lo que su tarjeta
+         más alta y las filas se acumulan sin pasar del alto útil. */
+      var filasArr = [];
+      for (var i = 0; i < planos.length; i += cols) {
+        var fila = planos.slice(i, i + cols), hF = 0;
+        fila.forEach(function (t) { var h = altoItem(t); if (h > hF) hF = h; });
+        filasArr.push({ items: fila, h: hF });
+      }
+      var grupos = [], cur = [], curH = 0;
+      filasArr.forEach(function (f) {
+        var nuevoH = cur.length ? curH + gap + f.h : f.h;
+        if (cur.length && nuevoH > altoDisp(grupos.length === 0)) { grupos.push(cur); cur = [f]; curH = f.h; }
+        else { cur.push(f); curH = nuevoH; }
+      });
+      if (cur.length) grupos.push(cur);
+      grupos.forEach(function (g, gi) {
+        var s = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [], cols: cols };
+        var lista = [];
+        g.forEach(function (f) { lista = lista.concat(f.items); });
+        if (esPasos) s.pasos = lista; else s.tarjetas = lista;
+        /* Las alturas de fila medidas viajan en la especificación:
+           el dibujante pinta cada fila con su alto real, sin
+           estirar ni recortar tarjetas. */
+        s.filasH = g.map(function (f) { return f.h; });
+        if (gi === 0 && intro) s.intro = intro;
+        if (gi === grupos.length - 1 && d.nota) s.nota = d.nota;
+        salida.push(s);
+      });
+      return salida;
+    }
+
+    /* Con la plantilla base, el título del documento ya no va en la
+       portada: la salida abre con la portada de solo logo, sigue con
+       la diapositiva de título en rojo y cierra con el logo centrado. */
+    function aplicarPlantillaBase(espec) {
+      var salida = [{ tipo: "logo" }];
+      espec.forEach(function (d) {
+        if (d.tipo === "portada" || d.tipo === "portada_imagen") {
+          var t = { tipo: "titulo_rojo", titulo: d.titulo };
+          if (d.subtitulo) t.subtitulo = d.subtitulo;
+          if (d.pie) t.pie = d.pie;
+          if (d.imagen) t.imagen = d.imagen;
+          salida.push(t);
+        } else if (d.tipo === "cierre" || (d.tipo === "contenido" && d.principal)) {
+          var textoDef = d.tipo === "cierre" ? d.texto : (d.puntos || [])[0];
+          partirTexto(textoDef || "", CFG.def).forEach(function (trozo, ix) {
+            var df = { tipo: "definicion", titulo: d.titulo, texto: trozo };
+            if (ix === 0 && d.nota) df.nota = d.nota;
+            salida.push(df);
+          });
+        } else if (d.tipo === "imagen" && d.principal) {
+          var textoDefI = (d.puntos || [])[0] || "";
+          partirTexto(textoDefI, CFG.def).forEach(function (trozo, ix) {
+            var dfi = { tipo: "definicion", titulo: d.titulo, texto: trozo };
+            if (ix === 0) dfi.imagen = d.imagen;
+            salida.push(dfi);
+          });
+        } else if (d.tipo === "imagen" && d.captura) {
+          salida.push({ tipo: "captura", titulo: d.titulo, kicker: d.kicker, puntos: d.puntos, imagen: d.imagen });
+        } else if (d.tipo === "imagen") {
+          var ptsI = (d.puntos || []).slice();
+          var totalI = 0;
+          ptsI.forEach(function (p) { totalI += p.length; });
+          if (totalI <= 170) salida.push(d);
+          else {
+            var cabenI = [], sumaI = 0;
+            while (ptsI.length && sumaI + ptsI[0].length <= 170) { sumaI += ptsI[0].length; cabenI.push(ptsI.shift()); }
+            if (!cabenI.length && ptsI.length) {
+              var trozosI = partirTexto(ptsI[0], 160);
+              cabenI.push(trozosI[0]);
+              var resto0 = trozosI.slice(1).join(" ");
+              if (resto0) ptsI[0] = resto0; else ptsI.shift();
+            }
+            salida.push({ tipo: "imagen", titulo: d.titulo, kicker: d.kicker, puntos: cabenI, imagen: d.imagen });
+            partirSlidesContenido(d.titulo, d.kicker, ptsI).forEach(function (sc) {
+              reempacarContenidoBase(sc).forEach(function (nd) { salida.push(nd); });
+            });
+          }
+        } else if (d.tipo === "contenido") {
+          /* Todo contenido de tarjetas/pasos se reempaqueta por
+             altura medida: ninguna tarjeta se desborda. */
+          reempacarContenidoBase(d).forEach(function (nd) { salida.push(nd); });
+        } else salida.push(d);
+      });
+      salida.push({ tipo: "logo" });
+      return salida;
+    }
+
+    /* ================================================================
+       3) DIBUJO: cada tipo de diapositiva se traduce a operaciones
+       (rectángulos, textos, imágenes) con la geometría exacta del
+       Estudio. Esas operaciones se pintan igual en el PPTX y en el PDF.
+       ================================================================ */
+    function opRect(ops, x, y, w, h, color, redondo, extra) {
+      var op = { t: "rect", x: x, y: y, w: w, h: h, color: color, round: !!redondo };
+      if (extra) {
+        if (extra.sombra) op.sombra = true;
+        if (extra.borde) op.borde = extra.borde;
+        if (extra.roundR != null) op.roundR = extra.roundR;
+      }
+      ops.push(op);
+    }
+    function opLinea(ops, x, y, w, color, alto) { opRect(ops, x, y, w, alto || 0.02, color, false); }
+    function opGuia(ops, x, y, x2, y2, color) {
+      ops.push({ t: "guia", x: x, y: y, x2: x2, y2: y2, color: color });
+    }
+    function opTexto(ops, x, y, w, h, partes, alineacion, interlineado) {
+      ops.push({ t: "text", x: x, y: y, w: w, h: h, align: alineacion || "l", ls: interlineado || 1.12,
+        paras: partes.map(function (p) {
+          return { sa: p.sa != null ? p.sa : 6, runs: p.runs.map(function (r) {
+            return { txt: r[0], tam: r[1], color: r[2], neg: !!r[3], cur: !!r[4], fuente: r[5] || null };
+          }) };
+        }) });
+    }
+    function opVinetas(ops, T, x, y, w, h, puntos, tam, espacio) {
+      var partes = puntos.map(function (pto) {
+        return { sa: espacio || 10, runs: [["▸  ", tam || 17, T.acento, true], [pto, tam || 17, T.texto, false]] };
+      });
+      ops.push({ t: "text", x: x, y: y, w: w, h: h, align: "l", ls: 1.15, paras: partes.map(function (p) {
+        return { sa: p.sa, runs: p.runs.map(function (r) { return { txt: r[0], tam: r[1], color: r[2], neg: !!r[3], cur: !!r[4], fuente: r[5] || null }; }) };
+      }) });
+    }
+    function opPie(ops, T, num) {
+      if (!T.marca) return;
+      opLinea(ops, 0.6, 7.02, ANCHO - 1.2, T.borde, 0.012);
+      opTexto(ops, 0.6, 7.1, 6, 0.3, [{ runs: [[T.marca, 10, T.secundario, false]] }]);
+      opTexto(ops, ANCHO - 1.6, 7.1, 1.0, 0.3, [{ runs: [[String(num), 10, T.secundario, false]] }], "r");
+    }
+    function opEncabezado(ops, T, titulo, kicker) {
+      var y = 0.55;
+      if (kicker) {
+        opTexto(ops, 0.62, y, 11, 0.3, [{ runs: [[kicker.toUpperCase(), 11, T.acento, true]] }]);
+        y += 0.34;
+      }
+      opTexto(ops, 0.6, y, 12.1, 0.95, [{ runs: [[titulo, 27, T.texto, true]] }]);
+      opLinea(ops, 0.62, y + 0.82, 0.85, T.acento, 0.05);
+    }
+
+    /* ================================================================
+       PLANTILLA BASE DE TÍA GO! — réplica de la presentación base:
+       portada de logo sobre gris claro, título sobre rojo vivo,
+       portadillas en dos tonos y contenidos con barra lima, franjas
+       amarillo pálido, línea roja inferior y logo en cada diapositiva.
+       ================================================================ */
+    function hexRGB(h) { return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; }
+    function mezclaRGB(a, b, f) {
+      var s = "";
+      for (var i = 0; i < 3; i++) {
+        var v = Math.round(a[i] + (b[i] - a[i]) * f).toString(16);
+        s += (v.length < 2 ? "0" : "") + v;
+      }
+      return s.toUpperCase();
+    }
+    function opDegradado(ops, T) {
+      opRect(ops, 0, 0, ANCHO, ALTO, T.fondo);
+      var n = 22, a = hexRGB(T.degA), b = hexRGB(T.fondo), anchoDeg = ANCHO * 0.55;
+      for (var i = 0; i < n; i++) {
+        opRect(ops, anchoDeg * i / n, 0, anchoDeg / n + 0.03, ALTO, mezclaRGB(a, b, i / (n - 1)));
+      }
+    }
+    function opBandas(ops, T) {
+      opRect(ops, ANCHO * 0.28 - 0.08, 0, 0.16, ALTO, T.amarillo);
+      opRect(ops, ANCHO * 0.78 - 0.08, 0, 0.16, ALTO, T.amarillo);
+    }
+    function opLogo(ops, T, x, y, w, tam, colorTia, align) {
+      opTexto(ops, x, y, w, Math.max(0.42, tam / 36), [{ runs: [["Tía ", tam, colorTia, true, true], ["go!", tam, T.lima, true, true]] }], align || "l", 1.0);
+    }
+    var Y_LINEA = ALTO * 0.87;
+    function opPieBase(ops, T) {
+      opLinea(ops, 0, Y_LINEA, ANCHO, T.rojo, 0.022);
+      opLogo(ops, T, ANCHO * 0.95 - 2.3, Y_LINEA + 0.22, 2.3, 16, T.rojo, "r");
+    }
+    var X0 = ANCHO * 0.05, ANCHO_UTIL = ANCHO * 0.9;
+    function tamTituloContenido(titulo) {
+      return !titulo ? 45 : titulo.length <= 30 ? 45 : titulo.length <= 44 ? 36 : 29;
+    }
+    function opEncabezadoBase(ops, T, titulo, kicker) {
+      var y = 0.62;
+      /* Si el kicker repite el título (la sección y el tema se
+         llaman igual), no se imprime dos veces. */
+      if (kicker && titulo && kicker.trim().toLowerCase() === titulo.trim().toLowerCase()) kicker = null;
+      if (kicker) {
+        opTexto(ops, X0, 0.24, ANCHO_UTIL, 0.42, [{ runs: [[kicker, 21, T.kickerColor, false, false, T.kickerFuente]] }], "c", 1.0);
+        y = 0.86;
+      }
+      var tamCab = tamTituloContenido(titulo);
+      opRect(ops, X0, y + 0.04, 0.09, Math.max(0.42, tamCab / 68), T.lima);
+      opTexto(ops, X0 + 0.3, y, ANCHO_UTIL - 0.3, 0.78, [{ runs: [[titulo, tamCab, T.carbon, true]] }]);
+      return y;
+    }
+    /* Tarjetas de contenido de la base (compartido por «contenido»
+       y «ruta»): rejilla de tarjetas redondeadas con sombra. */
+    function opTarjetasBase(ops, T, tarjetas, yIni, yFin, conNumero, colsForzado, filasH) {
+      if (!tarjetas.length) return;
+      var cols = Math.min(tarjetas.length, colsForzado || 3);
+      var filas = Math.ceil(tarjetas.length / cols);
+      var wC = (ANCHO_UTIL - (cols - 1) * 0.3) / cols;
+      /* Sin alturas medidas, el alto se reparte entre las filas con
+         un tope (una tarjeta corta no se estira a media pantalla).
+         Con alturas medidas (filasH, del empaquetado) cada fila se
+         pinta con su alto real: el texto cabe siempre. */
+      var hUniforme = Math.min((yFin - yIni - (filas - 1) * 0.3) / filas, 2.9);
+      var filasY = [], yAcum = yIni;
+      for (var fr = 0; fr < filas; fr++) {
+        var hFila = (filasH && filasH[fr]) ? filasH[fr] : hUniforme;
+        filasY.push({ y: yAcum, h: hFila });
+        yAcum += hFila + 0.3;
+      }
+      tarjetas.forEach(function (p, idx) {
+        var rf = filasY[Math.floor(idx / cols)];
+        var cx = X0 + (idx % cols) * (wC + 0.3);
+        var cy = rf.y, hC = rf.h;
+        opRect(ops, cx, cy, wC, hC, T.tarjeta, true, { sombra: true });
+        if (conNumero) {
+          opTexto(ops, cx + 0.26, cy + 0.18, wC - 0.52, 0.7, [{ runs: [[String(idx + 1), 34, T.rojo, true]] }]);
+          opTexto(ops, cx + 0.26, cy + 0.92, wC - 0.52, hC - 1.08,
+            [{ runs: [[p, 16.5, T.texto, true]] }], "l", 1.18);
+        } else {
+          opTexto(ops, cx + 0.26, cy + 0.24, wC - 0.52, hC - 0.44,
+            [{ runs: [["●  ", 12, T.vineta, true], [p, 17, T.texto, false]] }], "l", 1.22);
+        }
+      });
+    }
+
+    function construirOpsBase(d, T, num) {
+      var ops = [], fondo = T.fondo;
+      switch (d.tipo) {
+        case "logo": {
+          fondo = T.grisPortada;
+          opLogo(ops, T, 0, 3.0, ANCHO, 58, T.rojo, "c");
+          break;
+        }
+        case "titulo_rojo": {
+          fondo = T.rojo;
+          /* El título se auto-ajusta: completo siempre, sin cortarse.
+             Una palabra muy larga (p. ej. «controlsobretiempo») baja
+             el cuerpo lo que haga falta para caber en su línea. */
+          var tamTit = d.titulo.length <= 26 ? 83 : d.titulo.length <= 40 ? 64 : d.titulo.length <= 58 ? 52 : 42;
+          var palabraMax = 0;
+          (d.titulo || "").split(/\s+/).forEach(function (p) { if (p.length > palabraMax) palabraMax = p.length; });
+          if (palabraMax > 12) tamTit = Math.max(30, Math.min(tamTit, Math.floor(11.0 * 72 / (0.62 * palabraMax))));
+          var partes = [{ sa: 18, runs: [[d.titulo, tamTit, "FFFFFF", true]] }];
+          if (d.subtitulo) partes.push({ sa: 0, runs: [[d.subtitulo, 22, "FFFFFF", false]] });
+          if (d.pie) partes.push({ sa: 0, runs: [[d.pie, 13, T.sobre_principal_suave, false]] });
+          opTexto(ops, 0.85, 0.95, d.imagen ? 7.0 : 11.6, 3.6, partes, "l", 1.05);
+          if (d.imagen) ops.push({ t: "img", x: 8.35, y: 0.85, w: 4.15, h: 3.6, src: d.imagen });
+          opLogo(ops, T, ANCHO - 6.4, 5.7, 6.0, 66, "FFFFFF", "r");
+          break;
+        }
+        case "ruta": {
+          /* Ruta por etapas: tarjetas numeradas con el recorrido. */
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCabR = opEncabezadoBase(ops, T, d.titulo, null);
+          opTarjetasBase(ops, T, (d.etapas || []).slice(0, 6), yCabR + 1.15, Y_LINEA - 0.35, true);
+          opPieBase(ops, T);
+          break;
+        }
+        case "seccion": {
+          opDegradado(ops, T);
+          var palabras = (d.titulo || "").trim().split(/\s+/);
+          var tamSec = Math.max(30, Math.min(70, Math.floor(11.6 * 72 / (0.60 * Math.max(1, (d.titulo || "").length)))));
+          var runsTit;
+          if (palabras.length >= 2) {
+            runsTit = [[palabras.slice(0, -1).join(" ") + " ", tamSec, T.grisSeccion, true],
+                       [palabras[palabras.length - 1], tamSec, T.rojo, true]];
+          } else {
+            runsTit = [[d.titulo, tamSec, T.rojo, true]];
+          }
+          var partesS = [{ sa: 14, runs: runsTit }];
+          if (d.subtitulo) partesS.push({ sa: 0, runs: [[d.subtitulo, 17, T.secundario, false]] });
+          opTexto(ops, 0.85, 2.45, 11.6, 2.4, partesS, "l", 1.08);
+          opPieBase(ops, T);
+          break;
+        }
+        case "definicion": {
+          var anchoFoto = d.imagen ? 4.73 : 0, xFoto = ANCHO - anchoFoto;
+          if (d.imagen) {
+            ops.push({ t: "img", x: xFoto, y: 0, w: anchoFoto, h: ALTO, src: d.imagen });
+          }
+          opRect(ops, 0, -0.62, ANCHO, ALTO * 0.15 + 0.62, T.rojo, true, { roundR: 0.62 });
+          var anchoTitD = d.imagen ? (xFoto - X0 - 0.3) : ANCHO_UTIL;
+          var tamTitD = Math.max(26, Math.min(70, Math.floor(anchoTitD * 72 / (0.60 * Math.max(1, (d.titulo || "").length)))));
+          opTexto(ops, X0, 0.14, anchoTitD, 0.95, [{ runs: [[d.titulo, tamTitD, "FFFFFF", true]] }]);
+          var partesD = [];
+          var tamDef = !d.texto ? 35 : d.texto.length <= 200 ? 35 : d.texto.length <= 340 ? 28 : 24;
+          if (d.texto) partesD.push({ sa: 14, runs: [[d.texto, tamDef, T.texto, false]] });
+          if (d.nota) partesD.push({ sa: 0, runs: [[d.nota, 17, T.secundario, false, true]] });
+          if (partesD.length) opTexto(ops, X0, 1.75, xFoto - X0 - 0.55, 4.4, partesD, "l", 1.25);
+          break;
+        }
+        case "contenido": {
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCab = opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          var yIni = yCab + 1.15;
+          if (d.intro) {
+            /* La introducción ocupa el alto que su texto necesita
+               (medido igual que en el empaquetado), nunca una franja
+               fija de la que se salga. */
+            var hIntroD = altoIntroBase(d.intro);
+            opTexto(ops, X0 + 0.3, yIni, ANCHO_UTIL - 0.3, hIntroD, [{ runs: [[d.intro, 17, T.texto, false]] }], "l", 1.2);
+            yIni += hIntroD;
+          }
+          var yFin = Y_LINEA - 0.35;
+          if (d.nota) yFin -= 0.85;
+          if (d.pasos && d.pasos.length) {
+            var pasos = d.pasos.slice();
+            var colsP = Math.min(pasos.length, d.cols || 5);
+            var filasP = Math.ceil(pasos.length / colsP);
+            var wP = (ANCHO_UTIL - (colsP - 1) * 0.28) / colsP;
+            var hPDef = Math.min((yFin - yIni - (filasP - 1) * 0.28) / filasP, 3.2);
+            var filasYP = [], yAcumP = yIni;
+            for (var frP = 0; frP < filasP; frP++) {
+              var hFilaP = (d.filasH && d.filasH[frP]) ? d.filasH[frP] : hPDef;
+              filasYP.push({ y: yAcumP, h: hFilaP });
+              yAcumP += hFilaP + 0.28;
+            }
+            pasos.forEach(function (p, idx) {
+              var rfP = filasYP[Math.floor(idx / colsP)];
+              var cx = X0 + (idx % colsP) * (wP + 0.28);
+              var cy = rfP.y, hP = rfP.h;
+              opRect(ops, cx, cy, wP, hP, T.tarjeta, true, { sombra: true });
+              opTexto(ops, cx + 0.22, cy + 0.16, wP - 0.44, 0.85, [{ runs: [[String(idx + 1), 44, T.rojo, true]] }]);
+              opTexto(ops, cx + 0.22, cy + 1.0, wP - 0.44, hP - 1.16, [{ runs: [[p, 17, T.texto, false]] }], "l", 1.18);
+            });
+          } else {
+            var tarjetas = (d.tarjetas && d.tarjetas.length) ? d.tarjetas : (d.puntos || []);
+            opTarjetasBase(ops, T, tarjetas, yIni, yFin, false, d.cols, d.filasH);
+          }
+          if (d.nota) {
+            opRect(ops, X0, Y_LINEA - 1.05, ANCHO_UTIL, 0.6, T.tarjeta, true);
+            opTexto(ops, X0 + 0.26, Y_LINEA - 0.9, ANCHO_UTIL - 0.52, 0.38, [{ runs: [[d.nota, 12.5, T.secundario, false, true]] }]);
+          }
+          opPieBase(ops, T);
+          break;
+        }
+        case "dos_columnas": {
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCab2 = opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          [["izquierda", 0], ["derecha", 1]].forEach(function (par) {
+            var col = d[par[0]] || {}, x = X0 + par[1] * (ANCHO_UTIL / 2 + 0.15);
+            var wCol = ANCHO_UTIL / 2 - 0.15;
+            opRect(ops, x, yCab2 + 1.15, wCol, Y_LINEA - yCab2 - 1.5, T.tarjeta, true, { sombra: true });
+            if (col.titulo) opTexto(ops, x + 0.32, yCab2 + 1.42, wCol - 0.6, 0.55, [{ runs: [[col.titulo, 25, T.carbon, true]] }]);
+            if (col.puntos && col.puntos.length) opVinetas(ops, T, x + 0.32, yCab2 + 2.15, wCol - 0.6, 3.2, col.puntos, 17, 8);
+          });
+          opPieBase(ops, T);
+          break;
+        }
+        case "datos": {
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCab3 = opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          var cifras = (d.cifras || []).slice(0, 4);
+          if (cifras.length) {
+            var anchoCard = (ANCHO_UTIL - (cifras.length - 1) * 0.3) / cifras.length;
+            cifras.forEach(function (c, idx) {
+              var x = X0 + idx * (anchoCard + 0.3);
+              opRect(ops, x, yCab3 + 1.35, anchoCard, 3.2, T.tarjeta, true, { sombra: true });
+              opTexto(ops, x + 0.25, yCab3 + 1.95, anchoCard - 0.5, 1.1, [{ runs: [[String(c.valor), 40, T.rojo, true]] }], "c");
+              opTexto(ops, x + 0.25, yCab3 + 3.2, anchoCard - 0.5, 1.1, [{ runs: [[c.etiqueta, 14, T.secundario, false]] }], "c");
+            });
+          }
+          if (d.nota) opTexto(ops, X0, Y_LINEA - 0.85, ANCHO_UTIL, 0.5, [{ runs: [[d.nota, 13, T.secundario, false, true]] }], "c");
+          opPieBase(ops, T);
+          break;
+        }
+        case "imagen": {
+          var anchoFotoF = ANCHO * 0.55, xFotoF = ANCHO - anchoFotoF;
+          if (d.imagen) ops.push({ t: "img", x: xFotoF, y: 0, w: anchoFotoF, h: ALTO, src: d.imagen });
+          else {
+            opRect(ops, xFotoF, 0, anchoFotoF, ALTO, T.tarjeta);
+            opTexto(ops, xFotoF + 0.3, 3.6, anchoFotoF - 0.6, 0.5, [{ runs: [["Espacio para imagen", 15, T.secundario, false]] }], "c");
+          }
+          opRect(ops, X0, 0.66, 0.09, 0.66, T.lima);
+          opTexto(ops, X0 + 0.3, 0.62, xFotoF - X0 - 0.6, 0.78, [{ runs: [[d.titulo, tamTituloContenido(d.titulo), T.carbon, true]] }]);
+          if (d.puntos && d.puntos.length) {
+            var partesF = d.puntos.map(function (p, idx) {
+              return { sa: idx === d.puntos.length - 1 ? 0 : 10, runs: [[p, 34, T.texto, false]] };
+            });
+            opRect(ops, X0, 2.0, xFotoF - X0 - 1.15, 3.6, "FFFFFF", true,
+              { sombra: true, borde: { color: T.rojo, ancho: 1.5, guion: true } });
+            opTexto(ops, X0 + 0.3, 2.3, xFotoF - X0 - 1.75, 3.1, partesF, "l", 1.2);
+            opGuia(ops, xFotoF - 0.48, 3.8, xFotoF + 0.55, 3.8, T.rojo);
+          }
+          break;
+        }
+        case "captura": {
+          if (d.imagen) {
+            if (!d.puntos || !d.puntos.length) {
+              /* Captura sola: grande y legible, sin velo encima. */
+              ops.push({ t: "img", x: 0.45, y: 1.55, w: ANCHO - 0.9, h: ALTO - 1.95, src: d.imagen });
+            } else {
+              ops.push({ t: "img", x: 0.45, y: 0.4, w: ANCHO - 0.9, h: ALTO - 0.8, src: d.imagen, opacidad: 0.38 });
+            }
+          }
+          opRect(ops, X0, 0.66, 0.09, 0.66, T.lima);
+          opTexto(ops, X0 + 0.3, 0.62, ANCHO_UTIL - 0.3, 0.78, [{ runs: [[d.titulo, tamTituloContenido(d.titulo), T.carbon, true]] }]);
+          if (d.puntos && d.puntos.length) {
+            var partesG = d.puntos.map(function (p, idx) {
+              return { sa: idx === d.puntos.length - 1 ? 0 : 8, runs: [[p, 17, T.texto, false]] };
+            });
+            opRect(ops, X0, 2.1, 5.6, 3.3, "FFFFFF", true, { sombra: true });
+            opTexto(ops, X0 + 0.3, 2.38, 5.0, 2.8, partesG, "l", 1.22);
+            opGuia(ops, X0 + 5.6, 3.75, X0 + 7.6, 3.75, T.rojo);
+          }
+          break;
+        }
+        case "glosario": {
+          /* Glosario (tabla término/definición): cada fila es una
+             tarjeta horizontal con el término en rojo a la izquierda
+             y su definición a la derecha. Las alturas son las mismas
+             que calculó el reparto: todo cabe. */
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCabG = opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          var yG = yCabG + 1.12;
+          (d.filas || []).forEach(function (f) {
+            var hG = altoFilaGlosario(f.termino, f.definicion);
+            opRect(ops, X0, yG, ANCHO_UTIL, hG - 0.12, T.tarjeta, true, { sombra: true });
+            opTexto(ops, X0 + 0.25, yG + 0.13, 2.95, hG - 0.24, [{ runs: [[f.termino, 19, T.rojo, true]] }], "l", 1.12);
+            opTexto(ops, X0 + 3.45, yG + 0.15, ANCHO_UTIL - 3.7, hG - 0.24, [{ runs: [[f.definicion, 16, T.texto, false]] }], "l", 1.18);
+            yG += hG;
+          });
+          opPieBase(ops, T);
+          break;
+        }
+        case "cierre": {
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCab4 = opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          if (d.texto) opTexto(ops, X0 + 0.3, yCab4 + 1.25, ANCHO_UTIL - 0.3, 3.6, [{ runs: [[d.texto, 35, T.texto, false]] }], "l", 1.3);
+          opPieBase(ops, T);
+          break;
+        }
+        default: {
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          if (d.titulo) opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          opPieBase(ops, T);
+        }
+      }
+      return { fondo: fondo, ops: ops };
+    }
+
+    function construirOps(d, T, num) {
+      if (T.plantilla === "base") return construirOpsBase(d, T, num);
+      var ops = [], fondo = T.fondo;
+      switch (d.tipo) {
+        case "portada": {
+          fondo = T.principal;
+          opRect(ops, 0, 0, 0.22, ALTO, T.acento);
+          opRect(ops, 0, ALTO - 0.16, ANCHO, 0.16, T.acento);
+          if (T.marca) opTexto(ops, 1.05, 0.6, 10, 0.4, [{ runs: [[T.marca.toUpperCase(), 13, T.sobre_principal_suave, true]] }]);
+          var partes = [{ runs: [[d.titulo, 43, T.sobre_principal, true]] }];
+          if (d.subtitulo) partes.push({ sa: 0, runs: [[d.subtitulo, 20, T.sobre_principal_suave, false]] });
+          opTexto(ops, 1.05, 2.35, 11.2, 2.9, partes, "l", 1.1);
+          if (d.pie) opTexto(ops, 1.05, 6.35, 11.2, 0.5, [{ runs: [[d.pie, 13, T.sobre_principal_suave, false]] }]);
+          break;
+        }
+        case "portada_imagen": {
+          fondo = T.principal;
+          if (d.imagen) ops.push({ t: "img", x: 0, y: 0, w: ANCHO, h: ALTO, src: d.imagen });
+          opRect(ops, 0, ALTO - 2.05, ANCHO, 2.05, T.principal);
+          opRect(ops, 0, ALTO - 2.05, ANCHO, 0.07, T.acento);
+          var partes2 = [{ runs: [[d.titulo, 36, T.sobre_principal, true]] }];
+          if (d.subtitulo) partes2.push({ sa: 0, runs: [[d.subtitulo, 17, T.sobre_principal_suave, false]] });
+          opTexto(ops, 0.85, ALTO - 1.8, 11.8, 1.55, partes2, "l", 1.1);
+          if (T.marca) {
+            opRect(ops, 0.85, 0.55, 2.5, 0.52, T.principal, true);
+            opTexto(ops, 1.0, 0.66, 2.3, 0.35, [{ runs: [[T.marca.toUpperCase(), 11.5, T.sobre_principal, true]] }]);
+          }
+          break;
+        }
+        case "seccion": {
+          opRect(ops, 0, 0, 0.22, ALTO, T.acento);
+          var partes3 = [{ runs: [["SECCIÓN", 12, T.acento, true]] }, { runs: [[d.titulo, 36, T.texto, true]] }];
+          if (d.subtitulo) partes3.push({ sa: 0, runs: [[d.subtitulo, 17, T.secundario, false]] });
+          opTexto(ops, 1.05, 2.7, 11.2, 2.2, partes3, "l", 1.12);
+          opPie(ops, T, num);
+          break;
+        }
+        case "ruta": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, null);
+          var etapasN = (d.etapas || []).map(function (e, ix) { return (ix + 1) + ".  " + e; });
+          if (etapasN.length) opVinetas(ops, T, 0.65, 1.95, 12.0, 4.3, etapasN, 18, 12);
+          opPie(ops, T, num);
+          break;
+        }
+        case "contenido": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, d.kicker);
+          if (d.puntos && d.puntos.length) opVinetas(ops, T, 0.65, 1.95, 12.0, 4.3, d.puntos, 17, 10);
+          if (d.nota) {
+            opRect(ops, 0.6, 6.15, ANCHO - 1.2, 0.62, T.fondo, true);
+            opTexto(ops, 0.85, 6.3, ANCHO - 1.7, 0.4, [{ runs: [[d.nota, 12.5, T.secundario, false, true]] }]);
+          }
+          opPie(ops, T, num);
+          break;
+        }
+        case "dos_columnas": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, d.kicker);
+          [["izquierda", 0], ["derecha", 1]].forEach(function (par) {
+            var col = d[par[0]] || {}, x = 0.6 + par[1] * 6.25;
+            opRect(ops, x, 1.9, 5.85, 4.7, T.fondo, true);
+            opLinea(ops, x, 1.9, 5.85, par[1] === 0 ? T.acento : T.principal, 0.06);
+            if (col.titulo) opTexto(ops, x + 0.35, 2.15, 5.2, 0.5, [{ runs: [[col.titulo, 18, T.texto, true]] }]);
+            if (col.puntos && col.puntos.length) opVinetas(ops, T, x + 0.35, 2.85, 5.2, 3.6, col.puntos, 15, 8);
+          });
+          opPie(ops, T, num);
+          break;
+        }
+        case "datos": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, d.kicker);
+          var cifras = (d.cifras || []).slice(0, 4);
+          if (cifras.length) {
+            var anchoCard = (ANCHO - 1.2 - (cifras.length - 1) * 0.3) / cifras.length;
+            cifras.forEach(function (c, idx) {
+              var x = 0.6 + idx * (anchoCard + 0.3);
+              opRect(ops, x, 2.2, anchoCard, 3.1, T.fondo, true);
+              opLinea(ops, x, 2.2, anchoCard, T.acento, 0.06);
+              opTexto(ops, x + 0.25, 2.75, anchoCard - 0.5, 1.1, [{ runs: [[String(c.valor), 40, T.principal, true]] }], "c");
+              opTexto(ops, x + 0.25, 3.95, anchoCard - 0.5, 1.1, [{ runs: [[c.etiqueta, 14, T.secundario, false]] }], "c");
+            });
+          }
+          if (d.nota) opTexto(ops, 0.6, 5.7, ANCHO - 1.2, 0.5, [{ runs: [[d.nota, 13, T.secundario, false, true]] }]);
+          opPie(ops, T, num);
+          break;
+        }
+        case "imagen": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, d.kicker);
+          if (d.puntos && d.puntos.length) opVinetas(ops, T, 0.65, 1.95, 6.6, 4.6, d.puntos, 16, 10);
+          if (d.imagen) ops.push({ t: "img", x: 7.6, y: 1.95, w: 5.1, h: 4.55, src: d.imagen });
+          else {
+            opRect(ops, 7.6, 1.95, 5.1, 4.55, T.fondo, true);
+            opTexto(ops, 7.85, 3.9, 4.6, 0.5, [{ runs: [["Espacio para imagen", 14, T.secundario, false]] }], "c");
+          }
+          opPie(ops, T, num);
+          break;
+        }
+        case "captura": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, d.kicker);
+          if (d.imagen) ops.push({ t: "img", x: 0.6, y: 1.95, w: ANCHO - 1.2, h: 4.6, src: d.imagen });
+          if (d.puntos && d.puntos.length) opVinetas(ops, T, 0.65, 6.6, 12.0, 0.4, d.puntos.slice(0, 1), 13, 0);
+          opPie(ops, T, num);
+          break;
+        }
+        case "glosario": {
+          fondo = T.superficie;
+          opEncabezado(ops, T, d.titulo, d.kicker);
+          var yG2 = 1.95;
+          (d.filas || []).forEach(function (f) {
+            var hG2 = altoFilaGlosario(f.termino, f.definicion);
+            opRect(ops, 0.6, yG2, ANCHO - 1.2, hG2 - 0.12, T.fondo, true);
+            opTexto(ops, 0.85, yG2 + 0.12, ANCHO - 1.7, hG2 - 0.22, [
+              { sa: 2, runs: [[f.termino, 16, T.principal, true]] },
+              { sa: 0, runs: [[f.definicion, 14.5, T.texto, false]] }
+            ], "l", 1.15);
+            yG2 += hG2;
+          });
+          opPie(ops, T, num);
+          break;
+        }
+        case "cierre": {
+          fondo = T.principal;
+          opRect(ops, 0, 0, 0.22, ALTO, T.acento);
+          opRect(ops, 0, ALTO - 0.16, ANCHO, 0.16, T.acento);
+          var partes4 = [{ runs: [[d.titulo, 36, T.sobre_principal, true]] }];
+          if (d.texto) partes4.push({ sa: 0, runs: [[d.texto, 17, T.sobre_principal_suave, false]] });
+          opTexto(ops, 1.05, 2.8, 11.2, 2.2, partes4, "l", 1.15);
+          if (T.marca) opTexto(ops, 1.05, 6.4, 10, 0.4, [{ runs: [[T.marca, 12, T.sobre_principal_suave, true]] }]);
+          break;
+        }
+      }
+      return { fondo: fondo, ops: ops };
+    }
+
+    /* ================================================================
+       4) SALIDA PPTX (editable) con PptxGenJS
+       ================================================================ */
+    async function generarPptx(slidesOps, T) {
+      var pptx = new PptxGenJS();
+      pptx.defineLayout({ name: "WIDE169", width: ANCHO, height: ALTO });
+      pptx.layout = "WIDE169";
+      var ST = pptx.ShapeType || {};
+      var RECT = ST.rect || "rect", RRECT = ST.roundRect || "roundRect";
+      slidesOps.forEach(function (so) {
+        var s = pptx.addSlide();
+        s.background = { color: so.fondo };
+        so.ops.forEach(function (op) {
+          if (op.t === "rect") {
+            var o = { x: op.x, y: op.y, w: op.w, h: op.h, fill: { color: op.color } };
+            if (op.round) o.rectRadius = op.roundR != null ? op.roundR : 0.09;
+            if (op.sombra) o.shadow = { type: "outer", color: "000000", opacity: 0.16, blur: 9, offset: 2.5, angle: 90 };
+            if (op.borde) o.line = { color: op.borde.color, width: op.borde.ancho || 1.25, dashType: op.borde.guion ? "sysDot" : "solid" };
+            s.addShape(op.round ? RRECT : RECT, o);
+          } else if (op.t === "guia") {
+            var gl = { x: Math.min(op.x, op.x2), y: Math.min(op.y, op.y2),
+              w: Math.abs(op.x2 - op.x) || 0.001, h: Math.abs(op.y2 - op.y) || 0.001,
+              line: { color: op.color, width: 1.75, dashType: "sysDot" } };
+            if (op.x2 < op.x) gl.flipH = true;
+            if (op.y2 < op.y) gl.flipV = true;
+            s.addShape(ST.line || "line", gl);
+          } else if (op.t === "img") {
+            var io = { data: op.src, x: op.x, y: op.y, w: op.w, h: op.h, sizing: { type: "contain", x: op.x, y: op.y, w: op.w, h: op.h } };
+            if (op.opacidad != null) io.transparency = Math.round((1 - op.opacidad) * 100);
+            s.addImage(io);
+          } else if (op.t === "text") {
+            var items = [];
+            op.paras.forEach(function (p) {
+              p.runs.forEach(function (r, ri) {
+                var esUltima = ri === p.runs.length - 1;
+                var opt = { fontSize: r.tam, color: r.color, bold: r.neg, italic: r.cur, fontFace: r.fuente || T.fuente };
+                if (esUltima) {
+                  opt.breakLine = true;
+                  opt.paraSpaceAfter = p.sa;
+                  opt.lineSpacingMultiple = op.ls;
+                  opt.align = op.align === "c" ? "center" : (op.align === "r" ? "right" : "left");
+                }
+                items.push({ text: r.txt, options: opt });
+              });
+            });
+            if (items.length) {
+              s.addText(items, { x: op.x, y: op.y, w: op.w, h: op.h, margin: 0, valign: "top",
+                align: op.align === "c" ? "center" : (op.align === "r" ? "right" : "left"), lineSpacingMultiple: op.ls });
+            }
+          }
+        });
+      });
+      try {
+        var blob = await pptx.write({ outputType: "blob" });
+        if (blob && blob.size > 1000) return blob;
+      } catch (e) { /* se intenta la ruta base64 */ }
+      var b64 = await pptx.write({ outputType: "base64" });
+      var bin = atob(b64), arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+    }
+
+    /* ================================================================
+       5) SALIDA PDF: las mismas operaciones pintadas en canvas
+       (también genera las miniaturas de la cola)
+       ================================================================ */
+    var cacheImg = {};
+    function cargarImg(src) {
+      if (cacheImg[src]) return cacheImg[src];
+      cacheImg[src] = new Promise(function (res) {
+        var im = new Image();
+        im.onload = function () { res(im); };
+        im.onerror = function () { res(null); };
+        im.src = src;
+      });
+      return cacheImg[src];
+    }
+    async function precargar(slidesOps) {
+      var srcs = {};
+      slidesOps.forEach(function (so) { so.ops.forEach(function (op) { if (op.t === "img") srcs[op.src] = 1; }); });
+      await Promise.all(Object.keys(srcs).map(cargarImg));
+    }
+    function fuenteCanvas(r, px, T) {
+      return (r.cur ? "italic " : "") + (r.neg ? "700 " : "400 ") + px + "px " + (r.fuente || T.fuente) + ", Calibri, 'Segoe UI', sans-serif";
+    }
+    function pintarTexto(ctx, op, S, T) {
+      var x = op.x * S, y = op.y * S, w = op.w * S, cy = y;
+      ctx.textBaseline = "top";
+      op.paras.forEach(function (p) {
+        var tokens = [];
+        p.runs.forEach(function (r) {
+          r.txt.split(/(\s+)/).forEach(function (parte) {
+            if (parte === "") return;
+            tokens.push({ txt: parte, run: r, espacio: /^\s+$/.test(parte) });
+          });
+        });
+        function medir(tk) {
+          ctx.font = fuenteCanvas(tk.run, tk.run.tam * S / 72, T);
+          return ctx.measureText(tk.txt).width;
+        }
+        /* Una palabra más ancha que la caja se parte por caracteres:
+           jamás se sale del recuadro ni se corta a mitad de pantalla. */
+        var expandidos = [];
+        tokens.forEach(function (tk) {
+          if (!tk.espacio && medir(tk) > w) {
+            var resto = tk.txt;
+            while (resto.length > 1) {
+              var n = resto.length;
+              while (n > 1 && medir({ txt: resto.slice(0, n), run: tk.run }) > w) n--;
+              expandidos.push({ txt: resto.slice(0, n), run: tk.run, espacio: false });
+              resto = resto.slice(n);
+            }
+            if (resto) expandidos.push({ txt: resto, run: tk.run, espacio: false });
+          } else expandidos.push(tk);
+        });
+        tokens = expandidos;
+        var lineas = [], linea = [], anchoLinea = 0;
+        tokens.forEach(function (tk) {
+          var tw = medir(tk);
+          if (!tk.espacio && linea.length && anchoLinea + tw > w) { lineas.push(linea); linea = []; anchoLinea = 0; }
+          if (tk.espacio && !linea.length) return;
+          linea.push({ txt: tk.txt, run: tk.run, w: tw }); anchoLinea += tw;
+        });
+        if (linea.length) lineas.push(linea);
+        if (!lineas.length) lineas = [[]];
+        var maxTam = 1;
+        p.runs.forEach(function (r) { if (r.tam > maxTam) maxTam = r.tam; });
+        var lh = maxTam * S / 72 * 1.22 * (op.ls || 1.12);
+        lineas.forEach(function (ln) {
+          var lw = ln.reduce(function (a, t) { return a + t.w; }, 0);
+          var lx = x;
+          if (op.align === "c") lx = x + (w - lw) / 2;
+          else if (op.align === "r") lx = x + (w - lw);
+          ln.forEach(function (tk) {
+            ctx.font = fuenteCanvas(tk.run, tk.run.tam * S / 72, T);
+            ctx.fillStyle = "#" + tk.run.color;
+            ctx.fillText(tk.txt, lx, cy);
+            lx += tk.w;
+          });
+          cy += lh;
+        });
+        cy += (p.sa || 0) * S / 72;
+      });
+    }
+    async function pintarSlide(so, T, anchoPx) {
+      var S = anchoPx / ANCHO;
+      var cv = document.createElement("canvas");
+      cv.width = Math.round(anchoPx); cv.height = Math.round(ALTO * S);
+      var ctx = cv.getContext("2d");
+      ctx.fillStyle = "#" + so.fondo;
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      for (var i = 0; i < so.ops.length; i++) {
+        var op = so.ops[i];
+        if (op.t === "rect") {
+          ctx.fillStyle = "#" + op.color;
+          var x = op.x * S, y = op.y * S, w = op.w * S, h = op.h * S;
+          ctx.save();
+          if (op.sombra) {
+            ctx.shadowColor = "rgba(0,0,0,0.18)";
+            ctx.shadowBlur = 9 * S / 10;
+            ctx.shadowOffsetY = 2.5 * S / 10;
+          }
+          if (op.round) {
+            var r = op.roundR != null ? op.roundR * S : Math.min(w, h) * 0.09;
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + w, y, x + w, y + h, r);
+            ctx.arcTo(x + w, y + h, x, y + h, r);
+            ctx.arcTo(x, y + h, x, y, r);
+            ctx.arcTo(x, y, x + w, y, r);
+            ctx.closePath(); ctx.fill();
+            if (op.borde) {
+              ctx.shadowColor = "transparent";
+              ctx.strokeStyle = "#" + op.borde.color;
+              ctx.lineWidth = Math.max(1, (op.borde.ancho || 1.25) * S / 72);
+              if (op.borde.guion) ctx.setLineDash([1, 5 * S / 72]);
+              ctx.stroke();
+            }
+          } else {
+            ctx.fillRect(x, y, w, h);
+            if (op.borde) {
+              ctx.shadowColor = "transparent";
+              ctx.strokeStyle = "#" + op.borde.color;
+              ctx.lineWidth = Math.max(1, (op.borde.ancho || 1.25) * S / 72);
+              if (op.borde.guion) ctx.setLineDash([1, 5 * S / 72]);
+              ctx.strokeRect(x, y, w, h);
+            }
+          }
+          ctx.restore();
+        } else if (op.t === "guia") {
+          ctx.save();
+          ctx.strokeStyle = "#" + op.color;
+          ctx.lineWidth = Math.max(1.2, 1.75 * S / 72);
+          ctx.setLineDash([0.5, 6 * S / 72]);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(op.x * S, op.y * S);
+          ctx.lineTo(op.x2 * S, op.y2 * S);
+          ctx.stroke();
+          ctx.restore();
+        } else if (op.t === "img") {
+          var im = await cargarImg(op.src);
+          if (im && im.naturalWidth) {
+            /* «contain»: la imagen entera, sin deformar ni recortar. */
+            var esc = Math.min((op.w * S) / im.naturalWidth, (op.h * S) / im.naturalHeight);
+            var dw = im.naturalWidth * esc, dh = im.naturalHeight * esc;
+            var dx = op.x * S + (op.w * S - dw) / 2, dy = op.y * S + (op.h * S - dh) / 2;
+            ctx.save();
+            if (op.opacidad != null) ctx.globalAlpha = op.opacidad;
+            ctx.drawImage(im, dx, dy, dw, dh);
+            ctx.restore();
+          }
+        } else if (op.t === "text") {
+          pintarTexto(ctx, op, S, T);
+        }
+      }
+      return cv;
+    }
+    async function generarPdf(slidesOps, T) {
+      var JsPDF = window.jspdf.jsPDF;
+      var pdf = new JsPDF({ orientation: "landscape", unit: "in", format: [ANCHO, ALTO], compress: true });
+      for (var i = 0; i < slidesOps.length; i++) {
+        if (i > 0) pdf.addPage([ANCHO, ALTO], "landscape");
+        var cv = await pintarSlide(slidesOps[i], T, 1600);
+        pdf.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, ANCHO, ALTO);
+      }
+      return pdf.output("blob");
+    }
+
+    /* ================================================================
+       6) COLA DE TRABAJOS y DESCARGAS
+       ================================================================ */
+    var jobs = [];
+    var procesando = false;
+    var seq = 0;
+    var $ = function (id) { return document.getElementById(id); };
+
+    function nombreBase(nombre) {
+      return nombre.replace(/\.docx$/i, "").replace(/[^\wáéíóúñü -]+/gi, "").trim() || "presentacion";
+    }
+    function tamLegible(n) {
+      if (n < 1024) return n + " B";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+      return (n / (1024 * 1024)).toFixed(1) + " MB";
+    }
+    function crearTarjeta(job) {
+      var el = document.createElement("article");
+      el.className = "job"; el.id = "job-" + job.id;
+      el.innerHTML =
+        '<div class="job-top">' +
+          '<div class="fic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></div>' +
+          '<div class="meta"><div class="fname"></div><div class="fsub"></div></div>' +
+          '<span class="chip">En espera</span>' +
+          '<button type="button" class="quitar" aria-label="Quitar de la cola">✕</button>' +
+        '</div>' +
+        '<div class="barra"><i></i></div>' +
+        '<div class="paso" hidden></div>' +
+        '<div class="fallo" hidden></div>' +
+        '<div class="thumbs" hidden></div>' +
+        '<div class="descargas" hidden></div>';
+      el.querySelector(".fname").textContent = job.file.name;
+      el.querySelector(".fsub").textContent = tamLegible(job.file.size) + " · Plantilla " + TEMAS[job.tema].nombre + " · " + DENSIDADES[job.densidad].resumen;
+      el.querySelector(".quitar").addEventListener("click", function () { quitarJob(job.id); });
+      return el;
+    }
+    function pintarJob(job) {
+      var el = $("job-" + job.id);
+      if (!el) return;
+      var chip = el.querySelector(".chip");
+      var barra = el.querySelector(".barra");
+      var paso = el.querySelector(".paso");
+      var fallo = el.querySelector(".fallo");
+      var desc = el.querySelector(".descargas");
+      barra.classList.remove("on"); paso.hidden = true; fallo.hidden = true;
+      if (job.estado === "espera") { chip.className = "chip"; chip.textContent = "En espera"; }
+      else if (job.estado === "convirtiendo") {
+        chip.className = "chip conv"; chip.textContent = "Convirtiendo…";
+        barra.classList.add("on"); paso.hidden = false; paso.textContent = job.paso || "";
+      } else if (job.estado === "listo") {
+        chip.className = "chip listo"; chip.textContent = "Listo · " + job.numSlides + (job.numSlides === 1 ? " diapositiva" : " diapositivas");
+        desc.hidden = false;
+        desc.innerHTML =
+          '<button type="button" class="dl pptx" data-tipo="pptx">' +
+            '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>' +
+            'Descargar PowerPoint <span class="fmt">.pptx editable</span></button>' +
+          '<button type="button" class="dl pdf" data-tipo="pdf">' +
+            '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>' +
+            'Descargar PDF <span class="fmt">.pdf</span></button>' +
+          '<span class="dl-nota" role="status"></span>';
+        Array.prototype.forEach.call(desc.querySelectorAll("button.dl"), function (btn) {
+          btn.addEventListener("click", function () { descargarArchivo(job, btn.getAttribute("data-tipo")); });
+        });
+        var th = el.querySelector(".thumbs");
+        if (job.thumbs && job.thumbs.length) {
+          th.hidden = false;
+          th.innerHTML = job.thumbs.map(function (t, idx) {
+            return '<figure><img alt="Vista previa de la diapositiva ' + (idx + 1) + '" src="' + t + '"><figcaption>' + (idx + 1) + '</figcaption></figure>';
+          }).join("");
+        }
+      } else if (job.estado === "error") {
+        chip.className = "chip error"; chip.textContent = "Error";
+        fallo.hidden = false; fallo.textContent = job.errorMsg || "Ocurrió un error al convertir.";
+      }
+    }
+    function notaDescarga(job, msg) {
+      var el = $("job-" + job.id);
+      if (!el) return;
+      var n = el.querySelector(".dl-nota");
+      if (n) n.textContent = msg;
+    }
+    /* Descarga directa desde el botón, un solo mecanismo: se pulsa
+       un enlace temporal con atributo download sobre el archivo ya
+       generado (el mismo gesto sirve para el .pptx editable y para
+       el PDF). Antes se intentaba primero el diálogo «Guardar como»
+       del sistema (showSaveFilePicker), que en varios navegadores y
+       visores rechaza o bloquea el tipo de archivo de PowerPoint y
+       dejaba el botón sin descargar nada; por eso se eliminó esa
+       ruta y también los enlaces alternos de respaldo: el botón
+       descarga, sin pasos intermedios. Si el clic programático
+       lanzara un error, el mismo botón abre el archivo en una
+       pestaña nueva como último recurso interno. */
+    function descargarArchivo(job, tipo) {
+      var blob = tipo === "pdf" ? job.blobPdf : job.blobPptx;
+      var nombre = job.base + (tipo === "pdf" ? ".pdf" : ".pptx");
+      if (!blob) { notaDescarga(job, "El archivo todavía no está listo."); return; }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = nombre;
+      document.body.appendChild(a);
+      try {
+        a.click();
+        notaDescarga(job, "Descargando " + nombre + "…");
+      } catch (e) {
+        try { window.open(url, "_blank"); } catch (e2) { /* el navegador no dejó ninguna vía */ }
+        notaDescarga(job, "Se abrió " + nombre + " en otra pestaña: guárdalo desde ahí.");
+      }
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    }
+    function quitarJob(id) {
+      var idx = jobs.findIndex(function (j) { return j.id === id; });
+      if (idx < 0) return;
+      var job = jobs[idx];
+      if (job.urlPptx) URL.revokeObjectURL(job.urlPptx);
+      if (job.urlPdf) URL.revokeObjectURL(job.urlPdf);
+      jobs.splice(idx, 1);
+      var el = $("job-" + id);
+      if (el) el.remove();
+      if (!jobs.length) $("vacio").style.display = "";
+    }
+    function agregarArchivos(lista) {
+      if (typeof sesionDebeCambiar !== "undefined" && sesionDebeCambiar) return;
+      var agregados = 0;
+      Array.prototype.forEach.call(lista, function (file) {
+        var job = { id: ++seq, file: file, tema: temaActual, densidad: densidadActual, estado: "espera", paso: "", base: nombreBase(file.name), usuario: (typeof sesionUsuario !== "undefined" ? sesionUsuario : ""), nombreUsuario: (typeof sesionNombre !== "undefined" ? sesionNombre : "") };
+        if (!/\.docx$/i.test(file.name)) { job.estado = "error"; job.errorMsg = "Solo se aceptan archivos .docx de Word (este es «" + file.name + "»)."; }
+        else if (file.size > 25 * 1024 * 1024) { job.estado = "error"; job.errorMsg = "El archivo supera los 25 MB y no se puede convertir en el navegador."; }
+        else if (file.size === 0) { job.estado = "error"; job.errorMsg = "El archivo está vacío."; }
+        jobs.push(job);
+        $("cola").appendChild(crearTarjeta(job));
+        pintarJob(job);
+        agregados++;
+      });
+      if (agregados) { $("vacio").style.display = "none"; procesarCola(); }
+    }
+    function pasoDe(job, txt) { job.paso = txt; pintarJob(job); }
+    function respirar() { return new Promise(function (r) { setTimeout(r, 30); }); }
+
+    async function convertir(job) {
+      var T = TEMAS[job.tema];
+      CFG = DENSIDADES[job.densidad] || DENSIDADES.auto;
+      if (typeof JSZip === "undefined" || typeof PptxGenJS === "undefined" || !window.jspdf) {
+        throw new Error("No se pudieron cargar las librerías de conversión. Revisa tu conexión a internet y vuelve a intentarlo.");
+      }
+      pasoDe(job, "Leyendo el documento…");
+      await respirar();
+      var bloques = await leerDocx(job.file);
+      pasoDe(job, "Analizando la estructura y adaptando el contenido…");
+      await respirar();
+      var espec = mapear(bloques);
+      espec = insertarRuta(espec);
+      if (T.plantilla === "base") espec = aplicarPlantillaBase(espec);
+      if (!espec.length) throw new Error("No se pudo armar ninguna diapositiva con el contenido del documento.");
+      var slidesOps = espec.map(function (d, idx) { return construirOps(d, T, idx + 1); });
+      await precargar(slidesOps);
+      pasoDe(job, "Generando el PowerPoint editable…");
+      await respirar();
+      var blobPptx = await generarPptx(slidesOps, T);
+      pasoDe(job, "Generando el PDF…");
+      await respirar();
+      var blobPdf = await generarPdf(slidesOps, T);
+      pasoDe(job, "Preparando las vistas previas…");
+      job.thumbs = [];
+      for (var i = 0; i < slidesOps.length; i++) {
+        var cv = await pintarSlide(slidesOps[i], T, 384);
+        job.thumbs.push(cv.toDataURL("image/jpeg", 0.82));
+      }
+      job.numSlides = slidesOps.length;
+      job.blobPptx = blobPptx;
+      job.blobPdf = blobPdf;
+      job.urlPptx = URL.createObjectURL(blobPptx);
+      job.urlPdf = URL.createObjectURL(blobPdf);
+    }
+    async function procesarCola() {
+      if (procesando) return;
+      procesando = true;
+      try {
+        for (var i = 0; i < jobs.length; i++) {
+          var job = jobs[i];
+          if (job.estado !== "espera") continue;
+          job.estado = "convirtiendo";
+          pintarJob(job);
+          try {
+            await convertir(job);
+            job.estado = "listo";
+            try { registrarGeneracion(job); } catch (e2) { /* el registro nunca bloquea la descarga */ }
+          } catch (e) {
+            job.estado = "error";
+            job.errorMsg = (e && e.message) ? e.message : "Ocurrió un error inesperado al convertir el documento.";
+          }
+          pintarJob(job);
+        }
+      } finally { procesando = false; }
+    }
+
+    /* ================================================================
+       7) INTERFAZ: plantilla y detalle como píldoras, subida por
+       clic, arrastre, teclado y el botón redondo del compositor.
+       ================================================================ */
+    function pintarPills() {
+      var cont = $("temasPills");
+      cont.innerHTML = "";
+      Object.keys(TEMAS).forEach(function (clave) {
+        var T = TEMAS[clave];
+        var btn = document.createElement("button");
+        btn.type = "button"; btn.className = "pill";
+        btn.setAttribute("aria-pressed", clave === temaActual ? "true" : "false");
+        btn.title = T.desc;
+        btn.innerHTML = '<span class="sw" style="background:#' + T.principal + '"></span>' + T.corto;
+        btn.addEventListener("click", function () { temaActual = clave; pintarPills(); });
+        cont.appendChild(btn);
+      });
+      var contD = $("densPills");
+      contD.innerHTML = "";
+      Object.keys(DENSIDADES).forEach(function (clave) {
+        var D = DENSIDADES[clave];
+        var btn = document.createElement("button");
+        btn.type = "button"; btn.className = "pill";
+        btn.setAttribute("aria-pressed", clave === densidadActual ? "true" : "false");
+        btn.title = clave === "breve" ? "Menos diapositivas, cada una con más contenido"
+          : clave === "detallado" ? "Más diapositivas, cada tema más repartido (ideal para capacitación)"
+          : "La página decide cuántas diapositivas necesita el documento";
+        btn.textContent = D.etiqueta;
+        btn.addEventListener("click", function () { densidadActual = clave; pintarPills(); });
+        contD.appendChild(btn);
+      });
+    }
+    pintarPills();
+
+    var drop = $("drop"), input = $("fileInput");
+    function abrirSelector() { input.click(); }
+    drop.addEventListener("click", abrirSelector);
+    $("goBtn").addEventListener("click", abrirSelector);
+    drop.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
+    });
+    input.addEventListener("change", function () {
+      if (input.files && input.files.length) agregarArchivos(input.files);
+      input.value = "";
+    });
+    ["dragenter", "dragover"].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("drag"); });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("drag"); });
+    });
+    drop.addEventListener("drop", function (e) {
+      var dt = e.dataTransfer;
+      if (dt && dt.files && dt.files.length) agregarArchivos(dt.files);
+    });
+    ["dragover", "drop"].forEach(function (ev) {
+      window.addEventListener(ev, function (e) { e.preventDefault(); });
+    });
+
+    /* ================================================================
+       8) ACCESO SOLO PARA EL EQUIPO DE FORMACIÓN
+       Solo entran las cuentas de la Oficina Virtual (Firebase Auth
+       del proyecto virtual-office-formacion), en formato
+       nombre.apellido. Quien aún no tenga definida su contraseña
+       personal queda obligado a crearla antes de generar
+       (marca clave_temporal en accesos/{uid}, la misma de la
+       Oficina Virtual) y puede cambiarla cuando quiera.
+       Cada generación queda registrada en la colección compartida
+       «convertidor_registros» de Firestore (usuario, documento,
+       diapositivas, plantilla y fecha/hora): cada persona ve solo
+       su historial y únicamente anthony.quimis ve el registro
+       completo del equipo.
+       ================================================================ */
+    var firebaseConfig = {
+      apiKey: "AIzaSyBSlEnLUPDifkN1h-NRCFnngvXFgWKkA0g",
+      authDomain: "virtual-office-formacion.firebaseapp.com",
+      projectId: "virtual-office-formacion",
+      storageBucket: "virtual-office-formacion.firebasestorage.app",
+      messagingSenderId: "1071703301344",
+      appId: "1:1071703301344:web:edcc28f0cad684ffd40485"
+    };
+    /* Las mismas cuentas de la Oficina Virtual (Firebase Auth del
+       proyecto virtual-office-formacion). Las contraseñas viven solo
+       en Firebase Authentication: nunca en esta página. Solo estos
+       UID pueden entrar; cualquier otra cuenta se rechaza y se le
+       cierra la sesión al instante. */
+    var PROFILES = [
+      { uid: "FIWW1IggsVdkoUseVvjYUNheQkt1", email: "anthony.quimis@formacion.ec", usuario: "anthony.quimis", nombre: "Anthony Quimis" },
+      { uid: "M9gCQC8AwScvh8rBn7I3Rjfjhn92", email: "giovanna.caballero@formacion.ec", usuario: "giovanna.caballero", nombre: "Giovanna Caballero" },
+      { uid: "fHp5Q5056pbD27uPP2a7vKi4QlR2", email: "jesus.menoscal@formacion.ec", usuario: "jesus.menoscal", nombre: "Jesús Menoscal" },
+      { uid: "ozSajxBuM0RjZBLbsnvFMQggtFL2", email: "jelexi.merchan@formacion.ec", usuario: "jelexi.merchan", nombre: "Jelexi Merchán" },
+      { uid: "kUCufPTUOmbjn9r5bs97XVkaWZ32", email: "paulina.rodriguez@formacion.ec", usuario: "paulina.rodriguez", nombre: "Paulina Rodríguez" },
+      { uid: "4qhocW1IlvhfqM9gDf28qD4kmjk1", email: "joseph.vera@formacion.ec", usuario: "joseph.vera", nombre: "Joseph Vera" },
+      { uid: "yUWBx9xknwQFpsCQe0KPSQPZpfs2", email: "josue.villao@formacion.ec", usuario: "josue.villao", nombre: "Josue Villao" },
+      { uid: "sIoSfhxRhUYakOD98bvzwtJjqnI2", email: "nayeli.medranda@formacion.ec", usuario: "nayeli.medranda", nombre: "Nayeli Medranda" },
+      { uid: "EEcpCm9wncOnX5AQaoBBTRfxVYh2", email: "melani.sellan@formacion.ec", usuario: "melani.sellan", nombre: "Melani Sellan" },
+      { uid: "inKQBPajqfSjEi40y3fKMSzf1Ek2", email: "dennise.pico@formacion.ec", usuario: "dennise.pico", nombre: "Dennise Pico" }
+    ];
+    var PROFILES_BY_UID = {}, PROFILES_BY_USER = {};
+    PROFILES.forEach(function (p) { PROFILES_BY_UID[p.uid] = p; PROFILES_BY_USER[p.usuario] = p; });
+    /* Anthony escribe «Yelexi» pero la cuenta real es jelexi.merchan:
+       se acepta la escritura con Y y se traduce a la cuenta correcta. */
+    var ALIAS_USUARIO = { "yelexi.merchan": "jelexi.merchan" };
+    var USUARIO_ADMIN_UID = "FIWW1IggsVdkoUseVvjYUNheQkt1";
+    var auth = null, db = null, currentUser = null, currentProfile = null;
+    var sesionUsuario = "";
+    var sesionNombre = "";
+    var sesionDebeCambiar = false;
+    var unsubRegistros = null;
+    var registrosCache = [];
+
+    function normalizarUsuario(u) {
+      var v = (u || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, ".").replace(/\.+/g, ".");
+      if (v.indexOf("@") !== -1) v = v.split("@")[0];
+      return ALIAS_USUARIO[v] || v;
+    }
+    function fechaLegible(iso) {
+      if (!iso) return "";
+      try {
+        return new Date(iso).toLocaleString("es-EC", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      } catch (e) { return ""; }
+    }
+    function iniciales(nombre) {
+      return (nombre || "?").split(/\s+/).slice(0, 2).map(function (x) { return (x[0] || "").toUpperCase(); }).join("");
+    }
+
+    /* ---------- Registro compartido de generaciones ----------
+       Cada generación se guarda en la colección compartida
+       «convertidor_registros» de Firestore (usuario, nombre,
+       documento, nº de diapositivas, plantilla y fecha/hora).
+       Cada persona consulta solo sus registros; únicamente la
+       cuenta de Anthony (UID admin) consulta el registro completo
+       del equipo. El registro nunca bloquea la descarga: si la
+       escritura falla, la presentación igual se entrega. */
+    function registrarGeneracion(job) {
+      if (!job || !db || !currentUser || !currentProfile) return;
+      var payload = {
+        uid: currentUser.uid,
+        usuario: currentProfile.usuario,
+        nombre: currentProfile.nombre,
+        documento: job.file ? job.file.name : job.base,
+        diapositivas: job.numSlides || 0,
+        plantilla: (TEMAS[job.tema] && TEMAS[job.tema].corto) || job.tema,
+        fechaISO: new Date().toISOString()
+      };
+      try { payload.fecha = firebase.firestore.FieldValue.serverTimestamp(); } catch (e) { /* sin sello de servidor: queda fechaISO */ }
+      db.collection("convertidor_registros").add(payload).catch(function (e) { console.error(e); });
+    }
+    function pintarHistorial() {
+      var cont = $("historial");
+      if (!cont || !sesionUsuario) return;
+      var esAdmin = !!(currentUser && currentUser.uid === USUARIO_ADMIN_UID);
+      $("histTitulo").firstChild.textContent = esAdmin ? "Registro del equipo" : "Mi historial";
+      $("histSub").textContent = esAdmin
+        ? "Todo lo que ha generado cada persona del equipo. Solo tu usuario ve este registro completo."
+        : "Solo ves las presentaciones que generaste tú.";
+      cont.innerHTML = "";
+      if (!registrosCache.length) {
+        var vacio = document.createElement("div");
+        vacio.className = "vacio";
+        vacio.textContent = esAdmin ? "Todavía nadie del equipo ha generado una presentación." : "Todavía no generaste ninguna presentación.";
+        cont.appendChild(vacio);
+        return;
+      }
+      if (esAdmin) {
+        var conteo = {};
+        registrosCache.forEach(function (r) { conteo[r.nombre] = (conteo[r.nombre] || 0) + 1; });
+        var resumen = document.createElement("div");
+        resumen.className = "hist-resumen";
+        Object.keys(conteo).sort().forEach(function (n) {
+          var chip = document.createElement("span");
+          chip.className = "hchip";
+          chip.textContent = n + ": " + conteo[n] + (conteo[n] === 1 ? " generación" : " generaciones");
+          resumen.appendChild(chip);
+        });
+        cont.appendChild(resumen);
+      }
+      registrosCache.forEach(function (r) {
+        var item = document.createElement("div");
+        item.className = "hist-item";
+        var av = document.createElement("div");
+        av.className = "hav"; av.textContent = iniciales(r.nombre);
+        var meta = document.createElement("div");
+        meta.className = "hmeta";
+        var tx = document.createElement("div");
+        tx.className = "htxt";
+        if (esAdmin) {
+          var b = document.createElement("strong"); b.textContent = r.nombre || "";
+          tx.appendChild(b);
+          tx.appendChild(document.createTextNode(" generó «" + (r.documento || "") + "»"));
+        } else {
+          tx.textContent = "Generaste «" + (r.documento || "") + "»";
+        }
+        var sub = document.createElement("div");
+        sub.className = "hsub";
+        sub.textContent = (r.diapositivas || 0) + " diapositivas · Plantilla " + (r.plantilla || "") + " · " + fechaLegible(r.fechaISO);
+        meta.appendChild(tx); meta.appendChild(sub);
+        item.appendChild(av); item.appendChild(meta);
+        cont.appendChild(item);
+      });
+    }
+    function aplicarRegistros(snap) {
+      registrosCache = [];
+      snap.forEach(function (d) {
+        var r = d.data() || {};
+        if (!r.fechaISO && r.fecha && r.fecha.toDate) { try { r.fechaISO = r.fecha.toDate().toISOString(); } catch (e) {} }
+        registrosCache.push(r);
+      });
+      registrosCache.sort(function (a, b) { return String(b.fechaISO || "") < String(a.fechaISO || "") ? -1 : 1; });
+      pintarHistorial();
+    }
+    function suscribirHistorial() {
+      if (unsubRegistros) { try { unsubRegistros(); } catch (e) {} unsubRegistros = null; }
+      registrosCache = [];
+      if (!db || !currentUser) { pintarHistorial(); return; }
+      var col = db.collection("convertidor_registros");
+      var q = (currentUser.uid === USUARIO_ADMIN_UID)
+        ? col.orderBy("fechaISO", "desc").limit(200)
+        : col.where("uid", "==", currentUser.uid).orderBy("fechaISO", "desc").limit(100);
+      unsubRegistros = q.onSnapshot(aplicarRegistros, function (err) {
+        console.error(err);
+        /* Si la consulta ordenada no responde (p. ej. falta un
+           índice), se lee sin ordenar y se ordena aquí. */
+        var q2 = (currentUser && currentUser.uid === USUARIO_ADMIN_UID) ? col.limit(200) : col.where("uid", "==", currentUser.uid).limit(100);
+        q2.get().then(aplicarRegistros).catch(function (e2) { console.error(e2); pintarHistorial(); });
+      });
+    }
+
+    /* ---------- Sesión y pantallas ---------- */
+    var gateForm = $("gateForm"), gateErr = $("gateErr");
+    function gateFallo(msg) { gateErr.textContent = msg; gateErr.hidden = false; }
+    function fijarBloqueoGenerador(bloqueado) {
+      var inp = $("fileInput");
+      if (inp) inp.disabled = !!bloqueado;
+      var gb = $("goBtn");
+      if (gb) { gb.disabled = !!bloqueado; gb.style.opacity = bloqueado ? ".45" : ""; }
+      var dr = $("drop");
+      if (dr) dr.style.opacity = bloqueado ? ".55" : "";
+    }
+    function actualizarBloqueo() {
+      $("forceBox").hidden = !sesionDebeCambiar;
+      fijarBloqueoGenerador(sesionDebeCambiar);
+    }
+    function mostrarIngreso() {
+      $("landing").hidden = false;
+      $("app").hidden = true;
+      $("userChip").hidden = true;
+      $("btnTopCambiar").hidden = true;
+      $("btnTopSesion").textContent = "Iniciar sesión";
+    }
+    function entrarAlGenerador() {
+      $("landing").hidden = true;
+      $("app").hidden = false;
+      $("cuentaUser").textContent = sesionNombre + " (" + sesionUsuario + ")";
+      $("chipUser").textContent = sesionNombre;
+      $("userChip").hidden = false;
+      $("btnTopCambiar").hidden = false;
+      $("btnTopSesion").textContent = "Cerrar sesión";
+      actualizarBloqueo();
+      pintarHistorial();
+      window.scrollTo(0, 0);
+    }
+    /* Marca de primer ingreso (colección accesos/{uid}, la
+       misma de la Oficina Virtual): si clave_temporal está activa,
+       se obliga a crear la contraseña personal antes de generar.
+       Si la colección no responde, no se bloquea a nadie. */
+    function comprobarClaveTemporal(uid) {
+      sesionDebeCambiar = false;
+      actualizarBloqueo();
+      if (!db) return;
+      db.collection("accesos").doc(uid).get().then(function (d) {
+        if (!currentUser || currentUser.uid !== uid) return;
+        sesionDebeCambiar = !!(d.exists && d.data() && d.data().clave_temporal === true);
+        actualizarBloqueo();
+      }).catch(function (e) { console.error(e); });
+    }
+    function limpiarMarcaTemporal() {
+      if (!db || !currentUser) return Promise.resolve();
+      return db.collection("accesos").doc(currentUser.uid).set(
+        { clave_temporal: false, updated_at: new Date().toISOString() }, { merge: true }
+      ).catch(function (e) { console.error(e); });
+    }
+    function aplicarUsuarioAuth(user) {
+      if (unsubRegistros) { try { unsubRegistros(); } catch (e) {} unsubRegistros = null; }
+      registrosCache = [];
+      if (!user) {
+        currentUser = null; currentProfile = null;
+        sesionUsuario = ""; sesionNombre = ""; sesionDebeCambiar = false;
+        mostrarIngreso();
+        return;
+      }
+      var profile = PROFILES_BY_UID[user.uid];
+      if (!profile) {
+        currentUser = null; currentProfile = null;
+        sesionUsuario = ""; sesionNombre = ""; sesionDebeCambiar = false;
+        mostrarIngreso();
+        gateFallo("Acceso no autorizado: esta cuenta no pertenece al equipo de Formación. La sesión se cerró.");
+        if (auth) auth.signOut().catch(function (e) { console.error(e); });
+        return;
+      }
+      currentUser = user; currentProfile = profile;
+      sesionUsuario = profile.usuario;
+      sesionNombre = profile.nombre;
+      sesionDebeCambiar = false;
+      entrarAlGenerador();
+      comprobarClaveTemporal(user.uid);
+      suscribirHistorial();
+    }
+    function mensajeErrorAuth(err) {
+      var code = err && err.code ? err.code : "";
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found")
+        return "Usuario o contraseña incorrectos. Revisa los datos e inténtalo de nuevo.";
+      if (code === "auth/too-many-requests") return "Demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.";
+      if (code === "auth/network-request-failed") return "Sin conexión. Revisa tu internet e inténtalo de nuevo.";
+      if (code === "auth/requires-recent-login") return "Por seguridad, cierra sesión, vuelve a ingresar e inténtalo de nuevo.";
+      if (code === "auth/weak-password") return "La contraseña nueva es muy débil. Usa una más segura (al menos 6 caracteres).";
+      return "No se pudo completar la operación. Inténtalo de nuevo.";
+    }
+
+    /* ---------- Arranque de Firebase ---------- */
+    if (typeof firebase === "undefined" || !firebase.initializeApp) {
+      gateFallo("No se pudo cargar el acceso seguro. Revisa tu conexión a internet y recarga la página.");
+      $("gateBtn").disabled = true;
+    } else {
+      try {
+        if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        auth = firebase.auth();
+        db = firebase.firestore();
+        auth.onAuthStateChanged(aplicarUsuarioAuth, function (err) { console.error(err); mostrarIngreso(); });
+      } catch (e) {
+        console.error(e);
+        gateFallo("No se pudo conectar el acceso. Recarga la página e inténtalo de nuevo.");
+        $("gateBtn").disabled = true;
+      }
+    }
+
+    /* ---------- Ingreso ---------- */
+    gateForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      gateErr.hidden = true;
+      if (!auth) { gateFallo("El acceso todavía se está conectando. Espera un momento e inténtalo de nuevo."); return; }
+      var user = normalizarUsuario($("gateUser").value);
+      var pass = $("gatePass").value;
+      if (!user) { gateFallo("Escribe tu usuario (formato nombre.apellido)."); return; }
+      if (!PROFILES_BY_USER[user]) { gateFallo("Este usuario no está autorizado. Solo puede ingresar el equipo de Formación con su cuenta de la Oficina Virtual."); return; }
+      if (!pass) { gateFallo("Escribe tu contraseña."); return; }
+      var btn = $("gateBtn");
+      btn.disabled = true; btn.textContent = "Ingresando…";
+      auth.signInWithEmailAndPassword(PROFILES_BY_USER[user].email, pass).then(function () {
+        btn.disabled = false; btn.textContent = "Iniciar sesión";
+        $("gatePass").value = "";
+      }).catch(function (err) {
+        console.error(err);
+        btn.disabled = false; btn.textContent = "Iniciar sesión";
+        gateFallo(mensajeErrorAuth(err));
+      });
+    });
+
+    /* ---------- Contraseña personal obligatoria (clave temporal) ---------- */
+    $("formForzar").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var err = $("forzarErr");
+      err.hidden = true;
+      function falla(msg) { err.textContent = msg; err.hidden = false; }
+      if (!currentUser) { falla("No hay una sesión activa. Vuelve a ingresar."); return; }
+      var nueva = $("forzarNueva").value, nueva2 = $("forzarNueva2").value;
+      if (nueva.length < 6) { falla("Tu contraseña personal necesita al menos 6 caracteres."); return; }
+      if (nueva !== nueva2) { falla("La confirmación no coincide con la contraseña nueva."); return; }
+      var btn = ev.target.querySelector(".gate-btn");
+      if (btn) { btn.disabled = true; btn.textContent = "Guardando…"; }
+      currentUser.updatePassword(nueva).then(function () {
+        return limpiarMarcaTemporal();
+      }).then(function () {
+        sesionDebeCambiar = false;
+        $("forzarNueva").value = ""; $("forzarNueva2").value = "";
+        if (btn) { btn.disabled = false; btn.textContent = "Guardar mi contraseña y continuar"; }
+        actualizarBloqueo();
+      }).catch(function (e2) {
+        console.error(e2);
+        if (btn) { btn.disabled = false; btn.textContent = "Guardar mi contraseña y continuar"; }
+        falla(mensajeErrorAuth(e2));
+      });
+    });
+
+    /* ---------- Cerrar sesión / ir al ingreso ---------- */
+    function cerrarSesion() {
+      if (auth && currentUser) { auth.signOut().catch(function (e) { console.error(e); }); }
+      else mostrarIngreso();
+    }
+    $("btnTopSesion").addEventListener("click", function () {
+      if (currentUser) { cerrarSesion(); return; }
+      $("gateForm").scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(function () { $("gateUser").focus(); }, 350);
+    });
+    $("brandHome").addEventListener("click", function (e) { e.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+    $("btnSalir").addEventListener("click", cerrarSesion);
+
+    /* ---------- Cambiar contraseña (voluntario) ---------- */
+    function mostrarCambiar() {
+      if (sesionDebeCambiar) {
+        $("forceBox").hidden = false;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        setTimeout(function () { $("forzarNueva").focus(); }, 350);
+        return;
+      }
+      var f = $("formCambiar");
+      f.hidden = !f.hidden;
+      if (!f.hidden) { $("cuentaBox").scrollIntoView({ behavior: "smooth", block: "center" }); $("passActual").focus(); }
+    }
+    $("btnCambiar").addEventListener("click", mostrarCambiar);
+    $("btnTopCambiar").addEventListener("click", mostrarCambiar);
+    $("formCambiar").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var err = $("cambiarErr"), ok = $("cambiarOk");
+      err.hidden = true; ok.hidden = true;
+      function falla(msg) { err.textContent = msg; err.hidden = false; }
+      if (!currentUser || !auth) { falla("No hay una sesión activa."); return; }
+      var actual = $("passActual").value, nueva = $("passNueva").value, nueva2 = $("passNueva2").value;
+      if (!actual) { falla("Escribe tu contraseña actual."); return; }
+      if (nueva.length < 6) { falla("La contraseña nueva necesita al menos 6 caracteres."); return; }
+      if (nueva !== nueva2) { falla("La confirmación no coincide con la contraseña nueva."); return; }
+      var cred = firebase.auth.EmailAuthProvider.credential(currentUser.email, actual);
+      currentUser.reauthenticateWithCredential(cred).then(function () {
+        return currentUser.updatePassword(nueva);
+      }).then(function () {
+        return limpiarMarcaTemporal();
+      }).then(function () {
+        sesionDebeCambiar = false;
+        actualizarBloqueo();
+        $("passActual").value = ""; $("passNueva").value = ""; $("passNueva2").value = "";
+        ok.hidden = false;
+      }).catch(function (e2) {
+        console.error(e2);
+        falla(mensajeErrorAuth(e2));
+      });
+    });
+    </script>
+  </body>
+</html>
