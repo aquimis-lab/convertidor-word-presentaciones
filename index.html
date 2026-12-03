@@ -551,9 +551,18 @@
       return "p";
     }
     function textoDeParrafo(p) {
+      /* Recorrido en orden del párrafo: los saltos de línea y las
+         tabulaciones cuentan como separador (una línea de título
+         escrita sobre el cuerpo no debe pegarse a la siguiente). */
       var partes = [];
-      var ts = p.getElementsByTagName("w:t");
-      for (var i = 0; i < ts.length; i++) partes.push(ts[i].textContent);
+      (function caminar(nodo) {
+        for (var i = 0; i < nodo.childNodes.length; i++) {
+          var h = nodo.childNodes[i];
+          if (h.nodeName === "w:t") partes.push(h.textContent);
+          else if (h.nodeName === "w:br" || h.nodeName === "w:cr" || h.nodeName === "w:tab") partes.push(" ");
+          else if (h.childNodes && h.childNodes.length) caminar(h);
+        }
+      })(p);
       return partes.join("").replace(/\s+/g, " ").trim();
     }
     function imagenDeParrafo(p, rels) {
@@ -673,6 +682,10 @@
       });
       return { nota: nota, resto: resto };
     }
+    function tituloContinuacion(t) {
+      t = t || "";
+      return /\(continuación\)\s*$/.test(t) ? t : t + " (continuación)";
+    }
     function partirTexto(txt, maxC) {
       if (!txt || txt.length <= maxC) return [txt];
       var oraciones = txt.match(/[^.!?…]+[.!?…]+["»)]?\s*|[^.!?…]+$/g) || [txt];
@@ -689,6 +702,12 @@
         }
       });
       if (actual) trozos.push(actual);
+      /* Un resto que es solo el número de un ítem («2.») nunca va
+         solo en un trozo: se pega al trozo siguiente. */
+      if (trozos.length > 1 && /^\d{1,2}\s*[.)]?$/.test(trozos[0])) {
+        trozos[1] = trozos[0] + " " + trozos[1];
+        trozos.shift();
+      }
       return trozos;
     }
     function altoFilaGlosario(termino, definicion) {
@@ -697,12 +716,14 @@
       return Math.max(0.62, 0.24 + Math.max(linDef, linTer) * 0.33);
     }
     function partirSlidesContenido(titulo, kicker, puntos) {
-      var planos = [];
-      (puntos || []).forEach(function (p) {
-        partirTexto(p, 220).forEach(function (t) { if (t) planos.push(t); });
-      });
+      /* Los párrafos viajan ENTEROS de principio a fin: un tema
+         jamás se parte a mitad de párrafo ni de frase. Las
+         diapositivas se llenan con párrafos completos (un párrafo
+         que por sí solo supera el cupo va solo en su diapositiva)
+         y la continuación repite el título del tema. */
       var slides = [], grupo = [], chars = 0;
-      planos.forEach(function (p) {
+      (puntos || []).forEach(function (p) {
+        if (!p) return;
         if (grupo.length && (grupo.length >= CFG.puntos || chars + p.length > CFG.chars)) {
           slides.push({ tipo: "contenido", titulo: titulo, kicker: kicker, puntos: grupo });
           grupo = []; chars = 0;
@@ -710,6 +731,7 @@
         grupo.push(p); chars += p.length;
       });
       if (grupo.length) slides.push({ tipo: "contenido", titulo: titulo, kicker: kicker, puntos: grupo });
+      slides.forEach(function (s, ix) { if (ix > 0) s.titulo = tituloContinuacion(titulo); });
       return slides;
     }
     function slidesDeTabla(titulo, kicker, bloque) {
@@ -738,6 +760,121 @@
       });
       return partirSlidesContenido(titulo, kicker, puntos);
     }
+    /* ================================================================
+       PASE DE ANÁLISIS — MAPA DE CONTENIDO. Antes de diseñar
+       ninguna diapositiva, el cuerpo de cada sección se divide en
+       TEMAS. Un tema nace de la estructura del propio documento:
+       un Encabezado 3, un encabezado numerado («1. Recepción de
+       Mercadería»), una línea breve que anuncia lo que sigue y
+       termina en «:» («Registro fotográfico de seguridad al arribo
+       y despacho del camión:») o líneas cortas sin puntuación de
+       cierre apiladas como título aunque el Word no les haya dado
+       estilo («Gestión de Bodega» / «Lineamientos y Uso de caja
+       central»). El número suelto de un ítem («2.») nunca es
+       contenido: abre el tema siguiente. Cada tema conserva sus
+       bloques EN ORDEN y ENTEROS: la división posterior es por
+       temas, nunca por tamaño a mitad de un párrafo.
+       ================================================================ */
+    var _temaSeq = 0, _grupoSeq = 0;
+    function esNumeroSuelto(t) { return /^\d{1,2}\s*[.)]?$/.test(t || ""); }
+    function encabezadoNumerado(t) {
+      var m = (t || "").match(/^(\d{1,2})\s*[.)]\s+(.+)$/);
+      if (!m) return null;
+      var resto = m[2].trim();
+      if (resto.length > 80 || /[.,;:]$/.test(resto)) return null;
+      return { num: m[1], resto: resto };
+    }
+    function esLineaAnuncio(t) {
+      /* Frase breve terminada en dos puntos que anuncia el tema
+         que desarrolla el texto siguiente. */
+      if (!/:$/.test(t || "")) return false;
+      if (t.length > 110 || t.split(/\s+/).length > 14) return false;
+      return true;
+    }
+    function esLineaTitulo(t) {
+      /* Línea corta, sin puntuación de cierre y con mayúscula
+         inicial: funciona como título aunque el Word no le haya
+         dado estilo de encabezado. */
+      if (!t || t.length > 64) return false;
+      if (/[.,;:!?…]$/.test(t)) return false;
+      if (!/^[A-ZÁÉÍÓÚÜÑ0-9«"¿¡(]/.test(t)) return false;
+      if (esLineaDato(t)) return false;
+      return true;
+    }
+    function temasDeCuerpo(bloques) {
+      var temas = [], actual = null;
+      var pilaTitulos = [], numPendiente = null;
+      function abrir(titulo, kickerExtra, desdeH3) {
+        actual = { titulo: titulo, kickerExtra: kickerExtra || null, desdeH3: !!desdeH3, bloques: [] };
+        temas.push(actual);
+      }
+      function asegurar() { if (!actual) abrir(null, null, false); }
+      function tituloConNumero(t) {
+        if (numPendiente) { var r = numPendiente + ". " + t; numPendiente = null; return r; }
+        return t;
+      }
+      function volcarPilaComoCuerpo() {
+        if (!pilaTitulos.length) return;
+        asegurar();
+        pilaTitulos.forEach(function (t) { actual.bloques.push({ clase: "p", texto: t, imagen: null }); });
+        pilaTitulos = [];
+      }
+      function abrirDesdePila() {
+        /* La última línea apilada es el título del tema; las
+           anteriores quedan como contexto (kicker) del tema. */
+        var titulo = pilaTitulos[pilaTitulos.length - 1];
+        var extra = pilaTitulos.slice(0, -1).join(" · ") || null;
+        pilaTitulos = [];
+        abrir(titulo, extra, false);
+      }
+      bloques.forEach(function (b, idx) {
+        if (b.clase === "h3") {
+          volcarPilaComoCuerpo();
+          abrir(limpiarTitulo(b.texto), null, true);
+          return;
+        }
+        if (!b.texto) { asegurar(); actual.bloques.push(b); return; }
+        if (esNumeroSuelto(b.texto)) {
+          /* «2.» suelto: es la viñeta del tema que sigue, no un
+             contenido. Se guarda y se antepone a su título; solo
+             si ningún tema lo reclama queda como texto, para no
+             perder nada del documento. */
+          if (!pilaTitulos.length) numPendiente = b.texto.replace(/[\s.)]+$/, "");
+          else { asegurar(); actual.bloques.push(b); }
+          return;
+        }
+        var enc = (b.clase === "p") ? encabezadoNumerado(b.texto) : null;
+        if (enc) {
+          volcarPilaComoCuerpo();
+          abrir(enc.num + ". " + enc.resto, null, false);
+          return;
+        }
+        if (b.clase === "p" && esLineaAnuncio(b.texto)) {
+          /* Si lo que sigue es una LISTA, la línea es la
+             introducción de esa lista dentro del tema abierto
+             («La apertura sigue este orden:» + pasos), no el
+             título de un tema nuevo. */
+          var sig = bloques[idx + 1];
+          if (sig && (sig.clase === "numero" || sig.clase === "bullet")) {
+            if (pilaTitulos.length) abrirDesdePila();
+            asegurar(); actual.bloques.push(b); return;
+          }
+          pilaTitulos.push(limpiarTitulo(b.texto)); return;
+        }
+        if (b.clase === "p" && esLineaTitulo(b.texto)) { pilaTitulos.push(tituloConNumero(b.texto)); return; }
+        /* Bloque de cuerpo: los títulos apilados abren su tema. */
+        if (pilaTitulos.length) abrirDesdePila();
+        asegurar();
+        actual.bloques.push(b);
+      });
+      /* Títulos sin cuerpo detrás: no se pierden; quedan como
+         contenido del tema abierto. */
+      volcarPilaComoCuerpo();
+      if (numPendiente) { asegurar(); actual.bloques.push({ clase: "p", texto: numPendiente + ".", imagen: null }); }
+      if (!temas.length) abrir(null, null, false);
+      return temas;
+    }
+
     function clasificar(titulo, kicker, cuerpo, esUltimo) {
       var segmentos = [], actual = [];
       cuerpo.forEach(function (b) {
@@ -748,32 +885,52 @@
       });
       if (actual.length) segmentos.push(actual);
       var salida = [];
+      var grupoId = ++_grupoSeq;
       segmentos.forEach(function (seg, idx) {
-        var ultimo = esUltimo && idx === segmentos.length - 1;
-        if (seg[0].clase === "tabla") salida = salida.concat(slidesDeTabla(titulo, kicker, seg[0]));
-        else salida = salida.concat(clasificarSegmento(titulo, kicker, seg, ultimo));
+        var ultimoSeg = esUltimo && idx === segmentos.length - 1;
+        if (seg[0].clase === "tabla") { salida = salida.concat(slidesDeTabla(titulo, kicker, seg[0])); return; }
+        if (seg[0].imagen && !seg[0].texto) {
+          salida = salida.concat(clasificarTema(titulo, kicker, seg, ultimoSeg));
+          return;
+        }
+        var temas = temasDeCuerpo(seg);
+        /* Dos temas nacidos de dos Encabezado 3, ambos con cuerpo
+           y sin contenido previo: la plantilla los presenta en dos
+           columnas, cada una con su título. */
+        if (temas.length === 2 && temas[0].desdeH3 && temas[1].desdeH3 &&
+            temas[0].bloques.length && temas[1].bloques.length) {
+          var sepI = separarNota(temas[0].bloques), sepD = separarNota(temas[1].bloques);
+          salida.push({ tipo: "dos_columnas", titulo: titulo, kicker: kicker, grupo: grupoId,
+            izquierda: { titulo: temas[0].titulo, puntos: sepI.resto.filter(function (b) { return b.texto; }).map(function (b) { return b.texto; }) },
+            derecha: { titulo: temas[1].titulo, puntos: sepD.resto.filter(function (b) { return b.texto; }).map(function (b) { return b.texto; }) } });
+          return;
+        }
+        temas.forEach(function (tema, ti) {
+          var titT = tema.titulo || titulo;
+          var kickT = kicker;
+          if (tema.titulo) kickT = tema.kickerExtra || (titulo !== tema.titulo ? titulo : kicker);
+          if (kickT === titT) kickT = null;
+          /* El cierre de la presentación solo nace de un párrafo
+             suelto SIN tema propio: un tema titulado con un solo
+             párrafo es contenido de ese tema, no el cierre. */
+          var specs = clasificarTema(titT, kickT, tema.bloques, ultimoSeg && ti === temas.length - 1 && !tema.titulo);
+          specs.forEach(function (s) { if (s.grupo == null) s.grupo = grupoId; });
+          salida = salida.concat(specs);
+        });
       });
       return salida;
     }
-    function clasificarSegmento(titulo, kicker, cuerpo, esUltimo) {
+    function clasificarTema(titulo, kicker, cuerpo, esUltimo) {
+      var miTema = ++_temaSeq;
+      function sellar(lista) {
+        lista.forEach(function (s) { if (s.tipo === "contenido" && s.temaId == null) s.temaId = miTema; });
+        return lista;
+      }
       var sep = separarNota(cuerpo);
       var nota = sep.nota, resto = sep.resto;
       var conTexto = resto.filter(function (b) { return b.texto; });
       var conImagen = resto.filter(function (b) { return b.imagen; });
 
-      var segH3 = [];
-      var actual = null;
-      resto.forEach(function (b) {
-        if (b.clase === "h3") { actual = { titulo: b.texto, puntos: [] }; segH3.push(actual); }
-        else if (actual && b.texto) actual.puntos.push(b.texto);
-      });
-      var antesDeH3 = [];
-      for (var i = 0; i < resto.length; i++) { if (resto[i].clase === "h3") break; if (resto[i].texto) antesDeH3.push(resto[i].texto); }
-      if (segH3.length === 2 && segH3[0].puntos.length && segH3[1].puntos.length && !antesDeH3.length && !conImagen.length) {
-        return [{ tipo: "dos_columnas", titulo: titulo, kicker: kicker,
-          izquierda: { titulo: segH3[0].titulo, puntos: segH3[0].puntos },
-          derecha: { titulo: segH3[1].titulo, puntos: segH3[1].puntos } }];
-      }
       var datos = [], otros = [];
       conTexto.forEach(function (b) {
         var d = (b.clase === "p" || b.clase === "bullet") ? esLineaDato(b.texto) : null;
@@ -792,7 +949,7 @@
         if (otros.length > (nota ? 0 : 1)) {
           res = res.concat(partirSlidesContenido(titulo, kicker, otros.map(function (b) { return b.texto; })));
         }
-        return res;
+        return sellar(res);
       }
       if (conImagen.length) {
         var im0 = conImagen[0];
@@ -821,29 +978,31 @@
         s.intro = pars.map(function (b) { return b.texto; }).join(" ");
         s.tarjetas = vins.map(function (b) { return b.texto; });
       }
-      if (s.principal) return (s.puntos.length || s.nota) ? [s] : [];
+      if (s.principal) return (s.puntos.length || s.nota) ? sellar([s]) : [];
       if (s.pasos && s.pasos.length) {
+        /* Los pasos se reparten por ÍTEMS completos: ningún paso
+           se corta; la continuación repite el título del tema. */
         var resP = [];
         for (var pi = 0; pi < s.pasos.length; pi += CFG.pasos) {
-          var sp = { tipo: "contenido", titulo: titulo, kicker: kicker, puntos: [], pasos: s.pasos.slice(pi, pi + CFG.pasos) };
+          var sp = { tipo: "contenido", titulo: pi === 0 ? titulo : tituloContinuacion(titulo), kicker: kicker, puntos: [], pasos: s.pasos.slice(pi, pi + CFG.pasos) };
           if (pi === 0) { if (s.intro) sp.intro = s.intro; if (s.nota) sp.nota = s.nota; }
           resP.push(sp);
         }
-        return resP;
+        return sellar(resP);
       }
       if (s.tarjetas && s.tarjetas.length) {
         var resT = [];
         for (var ti = 0; ti < s.tarjetas.length; ti += CFG.tarjetas) {
-          var st = { tipo: "contenido", titulo: titulo, kicker: kicker, puntos: [], tarjetas: s.tarjetas.slice(ti, ti + CFG.tarjetas) };
+          var st = { tipo: "contenido", titulo: ti === 0 ? titulo : tituloContinuacion(titulo), kicker: kicker, puntos: [], tarjetas: s.tarjetas.slice(ti, ti + CFG.tarjetas) };
           if (ti === 0) { if (s.intro) st.intro = s.intro; if (s.nota) st.nota = s.nota; }
           resT.push(st);
         }
-        return resT;
+        return sellar(resT);
       }
       var resC = partirSlidesContenido(titulo, kicker, s.puntos || []);
       if (s.nota && resC.length) resC[0].nota = s.nota;
-      if (!resC.length && s.nota) return [s];
-      return resC;
+      if (!resC.length && s.nota) return sellar([s]);
+      return sellar(resC);
     }
 
     function limpiarTitulo(t) {
@@ -858,6 +1017,10 @@
       }
       while (i < bloques.length && bloques[i].clase !== "h1" && bloques[i].clase !== "h2" && bloques[i].clase !== "h3" && bloques[i].clase !== "tabla") {
         var b = bloques[i];
+        /* Un número suelto («2.») o una línea que anuncia un tema
+           no son subtítulo ni pie de la portada: son estructura y
+           los recoge el pase de análisis de temas. */
+        if (b.texto && (esNumeroSuelto(b.texto) || esLineaAnuncio(b.texto))) break;
         if (b.imagen && b.texto) break;
         if (b.imagen) {
           /* Una captura ancha NUNCA va de adorno en la portada: es
@@ -930,8 +1093,9 @@
     function insertarRuta(espec) {
       var vistas = {}, etapas = [];
       espec.forEach(function (d) {
-        if (d.titulo && d.tipo !== "portada" && d.tipo !== "portada_imagen" && !vistas[d.titulo]) {
-          vistas[d.titulo] = 1; etapas.push(d.titulo);
+        var clave = (d.titulo || "").replace(/\s*\(continuación\)\s*$/, "");
+        if (clave && d.tipo !== "portada" && d.tipo !== "portada_imagen" && !vistas[clave]) {
+          vistas[clave] = 1; etapas.push(clave);
         }
       });
       if (etapas.length >= 3) {
@@ -1027,7 +1191,7 @@
       });
       if (cur.length) grupos.push(cur);
       grupos.forEach(function (g, gi) {
-        var s = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [], cols: cols };
+        var s = { tipo: "contenido", titulo: gi === 0 ? d.titulo : tituloContinuacion(d.titulo), kicker: d.kicker, puntos: [], cols: cols };
         var lista = [];
         g.forEach(function (f) { lista = lista.concat(f.items); });
         if (esPasos) s.pasos = lista; else s.tarjetas = lista;
@@ -1043,110 +1207,94 @@
     }
 
     /* ================================================================
-       DISEÑADOR DE CONTENIDO (plantilla base). Regla de oro: NINGÚN
-       bloque de texto va como un solo cuadro largo. Cada texto se
-       trocea en ideas cortas (una por tarjeta, partiendo por
-       oraciones) y las diapositivas de contenido ROTAN de diseño,
-       como en la presentación base: tarjetas de 2–3, panel gráfico
-       de marca junto al texto (el lugar de la imagen cuando el
-       documento no trae foto) y dos columnas. Los pasos numerados
-       conservan su empaquetado por altura medida.
+       DISEÑO POR TEMAS (plantilla base). El diseño se elige por el
+       TIPO de contenido del tema, nunca por rotación ni por tamaño:
+       definición → banner de la plantilla; pasos numerados → flujo
+       de pasos; cifras → datos; conceptos → tarjetas con las
+       unidades ENTERAS del tema. Las unidades son los párrafos y
+       viñetas completos del Word: ninguna se parte a mitad de
+       frase. Si un tema no cabe en una diapositiva, se divide solo
+       por cortes naturales (entre párrafos o grupos de viñetas) y
+       la continuación repite su título con «(continuación)». Sin
+       foto del documento no hay bloque de imagen: el tema usa el
+       diseño sin imagen.
        ================================================================ */
-    function trozosLegibles(textos, maxC) {
-      var trozos = [];
-      (textos || []).forEach(function (t) {
-        if (!t) return;
-        /* Se parte por cláusulas (tras . ; : … ! ?) y las cláusulas
-           se agrupan hasta el máximo por tarjeta. Una cláusula más
-           larga que el máximo se reparte en partes equilibradas por
-           palabras: ningún trozo queda diminuto ni gigante. */
-        var clausulas = t.match(/[^.;:!?…]+[.;:!?…]+["»)]?\s*|[^.;:!?…]+$/g) || [t];
-        var actual = "";
-        function volcar() { if (actual) { trozos.push(actual); actual = ""; } }
-        clausulas.forEach(function (c) {
-          c = c.trim(); if (!c) return;
-          if (actual && actual.length + 1 + c.length > maxC) volcar();
-          if (!actual && c.length > maxC * 1.25) {
-            /* Solo una cláusula realmente larga se parte; una que
-               supera el máximo por poco se conserva entera: cabe en
-               su tarjeta y no se corta una idea a mitad de frase.
-               Al partir en dos, se prefiere la coma o el punto y
-               coma más cercano a la mitad (pausa natural) y solo si
-               no hay ninguno se equilibran las palabras. */
-            var nP = Math.ceil(c.length / maxC), meta = Math.ceil(c.length / nP);
-            var corteComa = -1, mejorDist = Infinity;
-            if (nP === 2) {
-              for (var ci = 0; ci < c.length; ci++) {
-                if (c[ci] === "," || c[ci] === ";") {
-                  var distC = Math.abs(ci + 1 - c.length / 2);
-                  if (distC < mejorDist) { mejorDist = distC; corteComa = ci + 1; }
-                }
-              }
-            }
-            if (corteComa > c.length * 0.3 && corteComa < c.length * 0.75) {
-              trozos.push(c.slice(0, corteComa).trim());
-              actual = c.slice(corteComa).trim();
-            } else {
-              c.split(/\s+/).forEach(function (w) {
-                if (actual && actual.length + 1 + w.length > meta && actual.length >= meta * 0.6) volcar();
-                actual = actual ? actual + " " + w : w;
-              });
-            }
-          } else {
-            actual = actual ? actual + " " + c : c;
-          }
-        });
-        volcar();
-      });
-      /* Un resto diminuto se recompone con el trozo anterior solo si
-         el conjunto sigue cabiendo en una tarjeta. */
-      var unidos = [];
-      trozos.forEach(function (tr) {
-        var prev = unidos[unidos.length - 1];
-        if (prev && tr.length < 40 && prev.length + 1 + tr.length <= maxC) {
-          unidos[unidos.length - 1] = prev + " " + tr;
-        } else unidos.push(tr);
-      });
-      return unidos;
+    function textoUnidad(u) { return typeof u === "string" ? u : (u.texto || ""); }
+    function altoUnidadBase(u, anchoTxt) {
+      var conTitulo = typeof u !== "string" && !!u.titulo;
+      return (conTitulo ? 0.9 : 0.38) + lineasEnAncho(textoUnidad(u), anchoTxt, 17) * 0.36;
     }
-    function medirTarjetas(items, cols, esPasos) {
-      var gap = esPasos ? 0.28 : 0.3;
+    function columnasParaUnidades(unidades) {
+      var maxLen = 0;
+      unidades.forEach(function (u) { var l = textoUnidad(u).length; if (l > maxLen) maxLen = l; });
+      return maxLen > 520 ? 1 : maxLen > 200 ? 2 : 3;
+    }
+    /* Empaqueta las unidades de un tema en diapositivas de tarjetas
+       medidas: filas completas que caben en el alto útil. Una
+       unidad que ni sola cabe en una diapositiva (párrafo
+       patológico) se reparte por ORACIONES completas: es el único
+       corte permitido y nunca parte una frase. */
+    function empaquetarTema(d, unidades) {
+      var salida = [];
+      if (!unidades.length) return salida;
+      var cols = Math.min(columnasParaUnidades(unidades), unidades.length);
+      var gap = 0.3;
       var wC = (ANCHO_UTIL - (cols - 1) * gap) / cols;
-      var anchoTxt = wC - (esPasos ? 0.44 : 0.52);
-      var baseItem = esPasos ? 1.16 : 0.38;
-      var linH = esPasos ? 0.35 : 0.36;
-      var filasH = [];
-      for (var i = 0; i < items.length; i += cols) {
-        var h = 0;
-        items.slice(i, i + cols).forEach(function (t) {
-          var hh = baseItem + lineasEnAncho(t, anchoTxt, 17) * linH;
-          if (hh > h) h = hh;
-        });
-        filasH.push(h);
+      var anchoTxt = wC - 0.52;
+      var yIniBase = (d.kicker ? 0.86 : 0.62) + 1.15;
+      var yFinBase = ALTO * 0.87 - 0.35 - (d.nota ? 0.85 : 0);
+      var factorDens = Math.min(1, 0.45 + (CFG.chars / 850) * 0.55);
+      function dispPara(primera) {
+        var h = yFinBase - yIniBase - (primera && d.intro ? altoIntroBase(d.intro) : 0);
+        return Math.max(1.4, h * factorDens);
       }
-      return filasH;
+      var altoSola = Math.max(1.4, yFinBase - yIniBase);
+      var planos = [];
+      unidades.forEach(function (u) {
+        if (altoUnidadBase(u, ANCHO_UTIL - 0.52) > altoSola) {
+          var titU = typeof u === "string" ? null : u.titulo;
+          partirTexto(textoUnidad(u), 880).forEach(function (tr, ix) {
+            planos.push(ix === 0 && titU ? { titulo: titU, texto: tr } : tr);
+          });
+        } else planos.push(u);
+      });
+      var filasArr = [];
+      for (var i = 0; i < planos.length; i += cols) {
+        var fila = planos.slice(i, i + cols), hF = 0;
+        fila.forEach(function (u) { var h = altoUnidadBase(u, anchoTxt); if (h > hF) hF = h; });
+        filasArr.push({ items: fila, h: hF });
+      }
+      var grupos = [], cur = [], curH = 0;
+      filasArr.forEach(function (f) {
+        var nuevoH = cur.length ? curH + gap + f.h : f.h;
+        if (cur.length && nuevoH > dispPara(grupos.length === 0)) { grupos.push(cur); cur = [f]; curH = f.h; }
+        else { cur.push(f); curH = nuevoH; }
+      });
+      if (cur.length) grupos.push(cur);
+      grupos.forEach(function (g, gi) {
+        var s = { tipo: "contenido", titulo: gi === 0 ? d.titulo : tituloContinuacion(d.titulo),
+          kicker: d.kicker, puntos: [], cols: cols };
+        var lista = [];
+        g.forEach(function (f) { lista = lista.concat(f.items); });
+        s.tarjetas = lista;
+        s.filasH = g.map(function (f) { return f.h; });
+        if (gi === 0 && d.intro) s.intro = d.intro;
+        if (gi === grupos.length - 1 && d.nota) s.nota = d.nota;
+        salida.push(s);
+      });
+      return salida;
     }
-    var SECUENCIA_DISENO = ["tarjetas", "panel", "tarjetas", "columnas"];
     function disenarContenidoBase(d, estado) {
       if (d.pasos && d.pasos.length) return reempacarContenidoBase(d);
-      var maxC = Math.max(120, Math.min(200, Math.round(CFG.chars / 5.7)));
-      var fuenteCruda = (d.tarjetas && d.tarjetas.length) ? d.tarjetas : (d.puntos || []);
-      /* Costura: el reparto previo pudo partir un párrafo por la
-         mitad de una frase (un fragmento que no termina en signo
-         de cierre). Esos fragmentos se vuelven a unir ANTES de
-         trocear, para que ninguna tarjeta nazca con una palabra
-         huérfana tipo «contienen.» heredada del corte anterior. */
-      var fuente = [];
-      fuenteCruda.forEach(function (t) {
-        var prev = fuente[fuente.length - 1];
-        if (prev && !/[.!?…]["»)]?$/.test(prev)) fuente[fuente.length - 1] = prev + " " + t;
-        else fuente.push(t);
-      });
+      var unidades = (d.tarjetas && d.tarjetas.length) ? d.tarjetas.slice() : (d.puntos || []).slice();
       var intro = d.intro || "";
-      var chunks = [];
-      if (intro && intro.length > 180) { chunks = chunks.concat(trozosLegibles([intro], maxC)); intro = ""; }
-      chunks = chunks.concat(trozosLegibles(fuente, maxC));
-      if (!chunks.length) {
+      if (intro && intro.length > 180) {
+        /* Introducción larga: deja de ser franja y pasa a ser
+           contenido propio, en unidades de oraciones completas. */
+        unidades = partirTexto(intro, 700).concat(unidades);
+        intro = "";
+      }
+      if (!unidades.length) {
         if (intro || d.nota) {
           var s0 = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [] };
           if (intro) s0.intro = intro;
@@ -1155,65 +1303,136 @@
         }
         return [];
       }
-      var salida = [], idx = 0, primera = true;
-      while (idx < chunks.length) {
-        var quedan = chunks.length - idx;
-        var patron = SECUENCIA_DISENO[estado.turno % SECUENCIA_DISENO.length];
-        estado.turno++;
-        if (quedan === 1) patron = "panel";
-        if (patron === "panel") {
-          var takeP = Math.min(2, quedan);
-          var bloquesP = chunks.slice(idx, idx + takeP);
-          /* El texto del panel ocupa la mitad izquierda de la
-             diapositiva (5,78″ de columna, 5,26″ de texto tras los
-             márgenes de la tarjeta): las alturas se miden con ese
-             ancho exacto, el mismo con el que el dibujante pinta. */
-          var filasP = bloquesP.map(function (t) { return 0.38 + lineasEnAncho(t, 5.26, 17) * 0.36; });
-          /* Si las dos tarjetas no caben junto al panel, va una. */
-          if (takeP === 2 && filasP[0] + 0.3 + filasP[1] > 4.3) { takeP = 1; bloquesP = bloquesP.slice(0, 1); filasP = filasP.slice(0, 1); }
-          salida.push({ tipo: "panel", titulo: d.titulo, kicker: d.kicker, bloques: bloquesP, filasH: filasP });
-          idx += takeP; primera = false; continue;
+      var dd = { titulo: d.titulo, kicker: d.kicker };
+      if (intro) dd.intro = intro;
+      if (d.nota) dd.nota = d.nota;
+      return empaquetarTema(dd, unidades);
+    }
+    function unidadesDeTema(t) {
+      return (t.tarjetas && t.tarjetas.length) ? t.tarjetas : (t.puntos || []);
+    }
+    function esTemaCorto(t) {
+      /* Corto = cabe en media diapositiva o menos: una o dos
+         unidades breves, sin pasos ni introducción larga. Lo que
+         no nació de un tema (filas de una tabla) nunca se fusiona. */
+      if (t.sinTema) return false;
+      if (t.pasos && t.pasos.length) return false;
+      if (t.intro && t.intro.length > 180) return false;
+      var us = unidadesDeTema(t);
+      if (!us.length || us.length > 2) return false;
+      var anchoTxt3 = (ANCHO_UTIL - 0.6) / 3 - 0.52;
+      var total = 0;
+      us.forEach(function (u, ix) {
+        total += altoUnidadBase(ix === 0 ? { titulo: t.titulo, texto: u } : u, anchoTxt3);
+      });
+      return total <= 2.45;
+    }
+    function disenarTemasCompartidos(cortos) {
+      /* Temas cortos que caben juntos comparten diapositiva: el
+         encabezado es el título del grupo (la sección o el
+         documento) y cada tema entra en tarjetas separadas, la
+         primera con su título. Ningún tema se parte: si el grupo
+         no cabe, el corte va entre temas o entre sus unidades. */
+      var cab = cortos[0];
+      var unidades = [];
+      var nota = null;
+      cortos.forEach(function (t) {
+        if (t.intro) partirTexto(t.intro, 700).forEach(function (tr) { unidades.push(tr); });
+        unidadesDeTema(t).forEach(function (u, ix) {
+          unidades.push(ix === 0 ? { titulo: t.titulo, texto: u } : u);
+        });
+        if (t.nota && !nota) nota = t.nota;
+      });
+      var d = { titulo: cab.kicker || cab.titulo, kicker: null };
+      if (nota) d.nota = nota;
+      return empaquetarTema(d, unidades);
+    }
+    function disenarTemaSuelto(t) {
+      var d = { tipo: "contenido", titulo: t.titulo, kicker: t.kicker, puntos: [] };
+      if (t.intro) d.intro = t.intro;
+      if (t.nota) d.nota = t.nota;
+      if (t.pasos && t.pasos.length) d.pasos = t.pasos.slice();
+      else if (t.tarjetas && t.tarjetas.length) d.tarjetas = t.tarjetas.slice();
+      else d.puntos = (t.puntos || []).slice();
+      return disenarContenidoBase(d, null);
+    }
+    /* Diseña una racha de contenido TEMA A TEMA: reagrupa las
+       especificaciones por tema (temaId), empaqueta cada tema en
+       sus propias diapositivas y comparte diapositiva entre los
+       temas cortos consecutivos del mismo grupo. */
+    function disenarTemasBase(lista, estado) {
+      var temas = [], actual = null;
+      lista.forEach(function (d) {
+        if (!actual || d.temaId == null || d.temaId !== actual.temaId) {
+          actual = { temaId: d.temaId, sinTema: d.temaId == null, principal: !!d.principal, titulo: (d.titulo || "").replace(/\s*\(continuación\)\s*$/, ""),
+            kicker: d.kicker, grupo: d.grupo, intro: "", nota: null, pasos: [], tarjetas: [], puntos: [] };
+          temas.push(actual);
         }
-        if (patron === "columnas" && quedan >= 3) {
-          var takeC = Math.min(4, quedan);
-          var mitad = Math.ceil(takeC / 2);
-          var colI = chunks.slice(idx, idx + mitad), colD = chunks.slice(idx + mitad, idx + takeC);
-          var totI = 0, totD = 0;
-          colI.forEach(function (t) { totI += t.length; });
-          colD.forEach(function (t) { totD += t.length; });
-          if (totI <= 300 && totD <= 300) {
-            salida.push({ tipo: "dos_columnas", titulo: d.titulo, kicker: d.kicker,
-              izquierda: { titulo: "", puntos: colI }, derecha: { titulo: "", puntos: colD } });
-            idx += takeC; primera = false; continue;
-          }
-          /* Columnas demasiado llenas: este grupo va en tarjetas. */
-        }
-        var takeT = Math.min(3, quedan);
-        var grupoT = chunks.slice(idx, idx + takeT);
-        var sT = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [],
-          tarjetas: grupoT, cols: grupoT.length, filasH: medirTarjetas(grupoT, grupoT.length, false) };
-        if (primera && intro) sT.intro = intro;
-        salida.push(sT);
-        idx += takeT; primera = false;
+        if (d.intro && !actual.intro) actual.intro = d.intro;
+        if (d.nota) actual.nota = d.nota;
+        if (d.pasos && d.pasos.length) actual.pasos = actual.pasos.concat(d.pasos);
+        if (d.tarjetas && d.tarjetas.length) actual.tarjetas = actual.tarjetas.concat(d.tarjetas);
+        if (d.puntos && d.puntos.length) actual.puntos = actual.puntos.concat(d.puntos);
+      });
+      function specPrincipal(t) {
+        var sp = { tipo: "contenido", principal: true, titulo: t.titulo, kicker: t.kicker,
+          puntos: unidadesDeTema(t).slice() };
+        if (t.nota) sp.nota = t.nota;
+        return sp;
       }
-      if (d.nota && salida.length) salida[salida.length - 1].nota = d.nota;
+      var salida = [], cortos = [];
+      function volcarCortos() {
+        if (!cortos.length) return;
+        if (cortos.length === 1) {
+          /* Un tema corto que quedó solo: si es de un solo párrafo,
+             conserva su diseño de Definición; si no, va suelto. */
+          if (cortos[0].principal) salida.push(specPrincipal(cortos[0]));
+          else salida = salida.concat(disenarTemaSuelto(cortos[0]));
+        }
+        else salida = salida.concat(disenarTemasCompartidos(cortos));
+        cortos = [];
+      }
+      temas.forEach(function (t) {
+        if (t.principal && !esTemaCorto(t)) {
+          /* Definición que no comparte: va directa a su banner. */
+          volcarCortos();
+          salida.push(specPrincipal(t));
+        } else if (esTemaCorto(t)) {
+          if (cortos.length && cortos[0].grupo !== t.grupo) volcarCortos();
+          cortos.push(t);
+        } else {
+          volcarCortos();
+          salida = salida.concat(disenarTemaSuelto(t));
+        }
+      });
+      volcarCortos();
       return salida;
     }
-    /* Dos columnas venidas de dos Encabezado 3: los puntos largos se
-       trocean igual y, si una columna no cabe, se reparte en más
-       diapositivas de dos columnas. */
+    /* Dos columnas venidas de dos Encabezado 3: los puntos viajan
+       ENTEROS y, si una columna no cabe, se reparte en más
+       diapositivas de dos columnas por altura medida. */
     function reempacarColumnasBase(d) {
-      var maxC = Math.max(120, Math.min(200, Math.round(CFG.chars / 5.7)));
-      var izq = trozosLegibles(((d.izquierda || {}).puntos) || [], maxC);
-      var der = trozosLegibles(((d.derecha || {}).puntos) || [], maxC);
+      var izq = (((d.izquierda || {}).puntos) || []).filter(function (t) { return !!t; });
+      var der = (((d.derecha || {}).puntos) || []).filter(function (t) { return !!t; });
       if (!izq.length && !der.length) return [d];
+      function tomarCol(unidades, i) {
+        var grupo = [], alto = 0;
+        while (i < unidades.length) {
+          var h = 0.3 + lineasEnAncho(unidades[i], 5.26, 17) * 0.34;
+          if (grupo.length && alto + h > 3.05) break;
+          grupo.push(unidades[i]); alto += h; i++;
+        }
+        return { grupo: grupo, i: i };
+      }
       var salida = [], i = 0, j = 0;
       while (i < izq.length || j < der.length) {
+        var gi = tomarCol(izq, i), gj = tomarCol(der, j);
+        i = gi.i; j = gj.i;
         salida.push({ tipo: "dos_columnas", titulo: d.titulo, kicker: d.kicker,
-          izquierda: { titulo: (d.izquierda || {}).titulo || "", puntos: izq.slice(i, i + 2) },
-          derecha: { titulo: (d.derecha || {}).titulo || "", puntos: der.slice(j, j + 2) } });
-        i += 2; j += 2;
+          izquierda: { titulo: (d.izquierda || {}).titulo || "", puntos: gi.grupo },
+          derecha: { titulo: (d.derecha || {}).titulo || "", puntos: gj.grupo } });
       }
+      salida.forEach(function (s, ix) { if (ix > 0) s.titulo = tituloContinuacion(d.titulo); });
       return salida;
     }
 
@@ -1223,19 +1442,49 @@
     function aplicarPlantillaBase(espec) {
       var salida = [{ tipo: "logo" }];
       var estadoDiseno = { turno: 0 };
+      /* El contenido se acumula por rachas y se diseña TEMA A TEMA
+         (con temas cortos compartiendo diapositiva); cualquier
+         otra diapositiva cierra la racha en curso. */
+      var rachaContenido = [];
+      function empujarDisenada(nd) {
+        /* Un tema de un solo párrafo breve que quedó solo se
+           presenta con el banner de Definición de la plantilla;
+           si compartió diapositiva con otros temas cortos, ya
+           viene convertido en tarjetas tituladas. */
+        if (nd.tipo === "contenido" && nd.principal) {
+          var textoDefP = (nd.puntos || [])[0];
+          if ((textoDefP || "").length > 260) {
+            disenarContenidoBase({ tipo: "contenido", titulo: nd.titulo, kicker: nd.kicker,
+              puntos: [textoDefP], nota: nd.nota }, estadoDiseno).forEach(function (x) { salida.push(x); });
+          } else {
+            partirTexto(textoDefP || "", CFG.def).forEach(function (trozo, ix) {
+              var df = { tipo: "definicion", titulo: nd.titulo, texto: trozo };
+              if (ix === 0 && nd.nota) df.nota = nd.nota;
+              salida.push(df);
+            });
+          }
+        } else salida.push(nd);
+      }
+      function volcarRacha() {
+        if (!rachaContenido.length) return;
+        disenarTemasBase(rachaContenido, estadoDiseno).forEach(empujarDisenada);
+        rachaContenido = [];
+      }
       espec.forEach(function (d) {
+        if (d.tipo === "contenido") { rachaContenido.push(d); return; }
+        volcarRacha();
         if (d.tipo === "portada" || d.tipo === "portada_imagen") {
           var t = { tipo: "titulo_rojo", titulo: d.titulo };
           if (d.subtitulo) t.subtitulo = d.subtitulo;
           if (d.pie) t.pie = d.pie;
           if (d.imagen) t.imagen = d.imagen;
           salida.push(t);
-        } else if (d.tipo === "cierre" || (d.tipo === "contenido" && d.principal)) {
-          var textoDef = d.tipo === "cierre" ? d.texto : (d.puntos || [])[0];
+        } else if (d.tipo === "cierre") {
+          var textoDef = d.texto;
           if ((textoDef || "").length > 260) {
             /* Un texto largo NUNCA va como definición de bloque
-               único: se reparte en tarjetas, panel o columnas. La
-               diapositiva de Definición de la base es solo para
+               único: se reparte en tarjetas de unidades enteras.
+               La diapositiva de Definición de la base es solo para
                textos cortos, a cuerpo grande. */
             disenarContenidoBase({ tipo: "contenido", titulo: d.titulo, kicker: d.kicker,
               puntos: [textoDef], nota: d.nota }, estadoDiseno).forEach(function (nd) { salida.push(nd); });
@@ -1249,35 +1498,29 @@
         } else if (d.tipo === "imagen" && d.captura) {
           salida.push({ tipo: "captura", titulo: d.titulo, kicker: d.kicker, puntos: d.puntos, imagen: d.imagen });
         } else if (d.tipo === "imagen") {
+          /* Junto a la foto solo entran unidades ENTERAS que caben
+             en la caja de llamada, medidas al cuerpo con el que se
+             dibujan (34 pt): ninguna se corta para que quepa, y si
+             ni la primera cabe, la foto va con el puro título y el
+             texto sigue en la continuación del tema. */
           var ptsI = (d.puntos || []).slice();
-          var totalI = 0;
-          ptsI.forEach(function (p) { totalI += p.length; });
-          if (totalI <= 170) salida.push(d);
-          else {
-            var cabenI = [], sumaI = 0;
-            while (ptsI.length && sumaI + ptsI[0].length <= 170) { sumaI += ptsI[0].length; cabenI.push(ptsI.shift()); }
-            if (!cabenI.length && ptsI.length) {
-              var trozosI = partirTexto(ptsI[0], 160);
-              cabenI.push(trozosI[0]);
-              var resto0 = trozosI.slice(1).join(" ");
-              if (resto0) ptsI[0] = resto0; else ptsI.shift();
-            }
-            salida.push({ tipo: "imagen", titulo: d.titulo, kicker: d.kicker, puntos: cabenI, imagen: d.imagen });
-            /* Lo que no cabe junto a la foto sigue en diapositivas
-               diseñadas (tarjetas, panel o columnas), nunca en un
-               bloque corrido. */
-            disenarContenidoBase({ tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: ptsI }, estadoDiseno)
+          var anchoTxtF = (ANCHO * 0.45) - X0 - 1.75;
+          var cabenI = [], altoI = 0;
+          while (ptsI.length) {
+            var hP = lineasEnAncho(ptsI[0], anchoTxtF, 34) * 0.57 + 0.18;
+            if (altoI + hP > 3.15) break;
+            altoI += hP; cabenI.push(ptsI.shift());
+          }
+          salida.push({ tipo: "imagen", titulo: d.titulo, kicker: d.kicker, puntos: cabenI, imagen: d.imagen });
+          if (ptsI.length) {
+            disenarContenidoBase({ tipo: "contenido", titulo: tituloContinuacion(d.titulo), kicker: d.kicker, puntos: ptsI }, estadoDiseno)
               .forEach(function (nd) { salida.push(nd); });
           }
-        } else if (d.tipo === "contenido") {
-          /* Todo el contenido pasa por el diseñador: troceo en ideas
-             y rotación de diseños (tarjetas, panel, columnas); los
-             pasos numerados conservan su empaquetado medido. */
-          disenarContenidoBase(d, estadoDiseno).forEach(function (nd) { salida.push(nd); });
         } else if (d.tipo === "dos_columnas") {
           reempacarColumnasBase(d).forEach(function (nd) { salida.push(nd); });
         } else salida.push(d);
       });
+      volcarRacha();
       salida.push({ tipo: "logo" });
       return salida;
     }
@@ -1411,9 +1654,17 @@
           opTexto(ops, cx + 0.26, cy + 0.18, wC - 0.52, 0.7, [{ runs: [[String(idx + 1), 34, T.rojo, true]] }]);
           opTexto(ops, cx + 0.26, cy + 0.92, wC - 0.52, hC - 1.08,
             [{ runs: [[p, 16.5, T.texto, true]] }], "l", 1.18);
+        } else if (typeof p !== "string" && p.titulo) {
+          /* Tarjeta con título propio: así se presenta un tema
+             cuando comparte diapositiva con otros temas cortos. */
+          opTexto(ops, cx + 0.26, cy + 0.17, wC - 0.52, 0.42,
+            [{ runs: [[p.titulo, 15, T.carbon, true]] }], "l", 1.08);
+          opTexto(ops, cx + 0.26, cy + 0.63, wC - 0.52, hC - 0.83,
+            [{ runs: [["●  ", 12, T.vineta, true], [p.texto, 16, T.texto, false]] }], "l", 1.22);
         } else {
+          var textoP = typeof p === "string" ? p : (p.texto || "");
           opTexto(ops, cx + 0.26, cy + 0.24, wC - 0.52, hC - 0.44,
-            [{ runs: [["●  ", 12, T.vineta, true], [p, 17, T.texto, false]] }], "l", 1.22);
+            [{ runs: [["●  ", 12, T.vineta, true], [textoP, 17, T.texto, false]] }], "l", 1.22);
         }
       });
     }
