@@ -236,6 +236,14 @@
       .cambiar .gate-btn { width: auto; padding: 12px 24px; }
       .cambiar-ok { font-size: 14px; color: var(--ok); background: var(--ok-bg); border-radius: 10px; padding: 10px 13px; margin: 16px 0 0; }
 
+      /* fase 2: imágenes con Gemini */
+      .gemini-box { margin-top: 16px; border: 1.5px dashed var(--line); border-radius: 16px; padding: 16px 18px; background: var(--drop-bg); }
+      .gemini-box .gt { font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+      .gemini-box .gt .tag { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--brand-soft); color: var(--brand); padding: 3px 8px; border-radius: 99px; }
+      .gemini-box p { font-size: 13.5px; color: var(--ink-2); margin: 6px 0 0; }
+      .gemini-box .gate-lab { margin-top: 12px; }
+      .gemini-box .gemini-estado { font-size: 13px; font-weight: 600; }
+
       /* historial / registro */
       .hist-resumen { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
       .hist-resumen .hchip { font-size:13px; font-weight:700; background:var(--brand-soft); color:var(--brand); border-radius:999px; padding:6px 12px; }
@@ -368,6 +376,13 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
           </button>
         </div>
+        <div class="gemini-box">
+          <div class="gt">Imágenes generadas con Gemini <span class="tag">Fase 2</span></div>
+          <p>El convertidor ya está preparado para que, con una clave de Google AI Studio, las diapositivas que no traen foto reciban una imagen temática generada. Sin clave, esas diapositivas llevan el panel gráfico de la plantilla. La conversión normal no consume tokens de ninguna cuenta: todo se genera en tu navegador.</p>
+          <label class="gate-lab" for="geminiKey">Clave de API de Google AI Studio (opcional)</label>
+          <input class="gate-in" id="geminiKey" type="password" autocomplete="off" placeholder="Pega aquí tu clave cuando la tengas" />
+          <p class="gemini-estado" id="geminiEstado">Sin clave configurada: las diapositivas sin foto llevan el panel gráfico de la plantilla.</p>
+        </div>
       </div>
 
       <h2 class="sec">Cómo trabaja el motor<small>Lo que hace la página con tu documento, automáticamente y sin intervención manual.</small></h2>
@@ -375,7 +390,7 @@
         <div class="box">
           <div class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
           <div class="t">Lee y adapta</div>
-          <div class="d">Analiza el texto completo y lo reestructura en portada, secciones y temas. Los párrafos largos se reparten en varias diapositivas para que nada se corte.</div>
+          <div class="d">Analiza el texto completo y lo reestructura en portada, secciones y temas. Cada idea va en su tarjeta y el diseño rota: tarjetas de dos o tres, dos columnas y panel con imagen o gráfico de marca. Nunca un solo cuadro lleno de texto.</div>
         </div>
         <div class="box">
           <div class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 9v12"/></svg></div>
@@ -939,7 +954,10 @@
        que la propia diapositiva.
        ================================================================ */
     function lineasEnAncho(txt, anchoIn, tam) {
-      var cpl = Math.max(8, Math.floor(anchoIn * 72 / (tam * 0.52)));
+      /* Factor 0.57 (no 0.52): Work Sans dibujada ocupa más ancho
+         del estimado y una tarjeta medida justa terminaba con el
+         texto cortado al borde. Medir con holgura es lo seguro. */
+      var cpl = Math.max(8, Math.floor(anchoIn * 72 / (tam * 0.57)));
       return Math.max(1, Math.ceil((txt || "").length / cpl));
     }
     function altoIntroBase(intro) {
@@ -987,7 +1005,7 @@
          trozos que sí caben: nada queda más alto que el área útil. */
       var dispMax = altoDisp(false);
       var linMax = Math.max(2, Math.floor((dispMax - baseItem) / linH));
-      var cplMax = Math.max(8, Math.floor(anchoTxt * 72 / (17 * 0.52)));
+      var cplMax = Math.max(8, Math.floor(anchoTxt * 72 / (17 * 0.57)));
       var planos = [];
       items.forEach(function (t) {
         if (altoItem(t) > dispMax) partirTexto(t, linMax * cplMax).forEach(function (tr) { planos.push(tr); });
@@ -1024,11 +1042,187 @@
       return salida;
     }
 
+    /* ================================================================
+       DISEÑADOR DE CONTENIDO (plantilla base). Regla de oro: NINGÚN
+       bloque de texto va como un solo cuadro largo. Cada texto se
+       trocea en ideas cortas (una por tarjeta, partiendo por
+       oraciones) y las diapositivas de contenido ROTAN de diseño,
+       como en la presentación base: tarjetas de 2–3, panel gráfico
+       de marca junto al texto (el lugar de la imagen cuando el
+       documento no trae foto) y dos columnas. Los pasos numerados
+       conservan su empaquetado por altura medida.
+       ================================================================ */
+    function trozosLegibles(textos, maxC) {
+      var trozos = [];
+      (textos || []).forEach(function (t) {
+        if (!t) return;
+        /* Se parte por cláusulas (tras . ; : … ! ?) y las cláusulas
+           se agrupan hasta el máximo por tarjeta. Una cláusula más
+           larga que el máximo se reparte en partes equilibradas por
+           palabras: ningún trozo queda diminuto ni gigante. */
+        var clausulas = t.match(/[^.;:!?…]+[.;:!?…]+["»)]?\s*|[^.;:!?…]+$/g) || [t];
+        var actual = "";
+        function volcar() { if (actual) { trozos.push(actual); actual = ""; } }
+        clausulas.forEach(function (c) {
+          c = c.trim(); if (!c) return;
+          if (actual && actual.length + 1 + c.length > maxC) volcar();
+          if (!actual && c.length > maxC * 1.25) {
+            /* Solo una cláusula realmente larga se parte; una que
+               supera el máximo por poco se conserva entera: cabe en
+               su tarjeta y no se corta una idea a mitad de frase.
+               Al partir en dos, se prefiere la coma o el punto y
+               coma más cercano a la mitad (pausa natural) y solo si
+               no hay ninguno se equilibran las palabras. */
+            var nP = Math.ceil(c.length / maxC), meta = Math.ceil(c.length / nP);
+            var corteComa = -1, mejorDist = Infinity;
+            if (nP === 2) {
+              for (var ci = 0; ci < c.length; ci++) {
+                if (c[ci] === "," || c[ci] === ";") {
+                  var distC = Math.abs(ci + 1 - c.length / 2);
+                  if (distC < mejorDist) { mejorDist = distC; corteComa = ci + 1; }
+                }
+              }
+            }
+            if (corteComa > c.length * 0.3 && corteComa < c.length * 0.75) {
+              trozos.push(c.slice(0, corteComa).trim());
+              actual = c.slice(corteComa).trim();
+            } else {
+              c.split(/\s+/).forEach(function (w) {
+                if (actual && actual.length + 1 + w.length > meta && actual.length >= meta * 0.6) volcar();
+                actual = actual ? actual + " " + w : w;
+              });
+            }
+          } else {
+            actual = actual ? actual + " " + c : c;
+          }
+        });
+        volcar();
+      });
+      /* Un resto diminuto se recompone con el trozo anterior solo si
+         el conjunto sigue cabiendo en una tarjeta. */
+      var unidos = [];
+      trozos.forEach(function (tr) {
+        var prev = unidos[unidos.length - 1];
+        if (prev && tr.length < 40 && prev.length + 1 + tr.length <= maxC) {
+          unidos[unidos.length - 1] = prev + " " + tr;
+        } else unidos.push(tr);
+      });
+      return unidos;
+    }
+    function medirTarjetas(items, cols, esPasos) {
+      var gap = esPasos ? 0.28 : 0.3;
+      var wC = (ANCHO_UTIL - (cols - 1) * gap) / cols;
+      var anchoTxt = wC - (esPasos ? 0.44 : 0.52);
+      var baseItem = esPasos ? 1.16 : 0.38;
+      var linH = esPasos ? 0.35 : 0.36;
+      var filasH = [];
+      for (var i = 0; i < items.length; i += cols) {
+        var h = 0;
+        items.slice(i, i + cols).forEach(function (t) {
+          var hh = baseItem + lineasEnAncho(t, anchoTxt, 17) * linH;
+          if (hh > h) h = hh;
+        });
+        filasH.push(h);
+      }
+      return filasH;
+    }
+    var SECUENCIA_DISENO = ["tarjetas", "panel", "tarjetas", "columnas"];
+    function disenarContenidoBase(d, estado) {
+      if (d.pasos && d.pasos.length) return reempacarContenidoBase(d);
+      var maxC = Math.max(120, Math.min(200, Math.round(CFG.chars / 5.7)));
+      var fuenteCruda = (d.tarjetas && d.tarjetas.length) ? d.tarjetas : (d.puntos || []);
+      /* Costura: el reparto previo pudo partir un párrafo por la
+         mitad de una frase (un fragmento que no termina en signo
+         de cierre). Esos fragmentos se vuelven a unir ANTES de
+         trocear, para que ninguna tarjeta nazca con una palabra
+         huérfana tipo «contienen.» heredada del corte anterior. */
+      var fuente = [];
+      fuenteCruda.forEach(function (t) {
+        var prev = fuente[fuente.length - 1];
+        if (prev && !/[.!?…]["»)]?$/.test(prev)) fuente[fuente.length - 1] = prev + " " + t;
+        else fuente.push(t);
+      });
+      var intro = d.intro || "";
+      var chunks = [];
+      if (intro && intro.length > 180) { chunks = chunks.concat(trozosLegibles([intro], maxC)); intro = ""; }
+      chunks = chunks.concat(trozosLegibles(fuente, maxC));
+      if (!chunks.length) {
+        if (intro || d.nota) {
+          var s0 = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [] };
+          if (intro) s0.intro = intro;
+          if (d.nota) s0.nota = d.nota;
+          return [s0];
+        }
+        return [];
+      }
+      var salida = [], idx = 0, primera = true;
+      while (idx < chunks.length) {
+        var quedan = chunks.length - idx;
+        var patron = SECUENCIA_DISENO[estado.turno % SECUENCIA_DISENO.length];
+        estado.turno++;
+        if (quedan === 1) patron = "panel";
+        if (patron === "panel") {
+          var takeP = Math.min(2, quedan);
+          var bloquesP = chunks.slice(idx, idx + takeP);
+          /* El texto del panel ocupa la mitad izquierda de la
+             diapositiva (5,78″ de columna, 5,26″ de texto tras los
+             márgenes de la tarjeta): las alturas se miden con ese
+             ancho exacto, el mismo con el que el dibujante pinta. */
+          var filasP = bloquesP.map(function (t) { return 0.38 + lineasEnAncho(t, 5.26, 17) * 0.36; });
+          /* Si las dos tarjetas no caben junto al panel, va una. */
+          if (takeP === 2 && filasP[0] + 0.3 + filasP[1] > 4.3) { takeP = 1; bloquesP = bloquesP.slice(0, 1); filasP = filasP.slice(0, 1); }
+          salida.push({ tipo: "panel", titulo: d.titulo, kicker: d.kicker, bloques: bloquesP, filasH: filasP });
+          idx += takeP; primera = false; continue;
+        }
+        if (patron === "columnas" && quedan >= 3) {
+          var takeC = Math.min(4, quedan);
+          var mitad = Math.ceil(takeC / 2);
+          var colI = chunks.slice(idx, idx + mitad), colD = chunks.slice(idx + mitad, idx + takeC);
+          var totI = 0, totD = 0;
+          colI.forEach(function (t) { totI += t.length; });
+          colD.forEach(function (t) { totD += t.length; });
+          if (totI <= 300 && totD <= 300) {
+            salida.push({ tipo: "dos_columnas", titulo: d.titulo, kicker: d.kicker,
+              izquierda: { titulo: "", puntos: colI }, derecha: { titulo: "", puntos: colD } });
+            idx += takeC; primera = false; continue;
+          }
+          /* Columnas demasiado llenas: este grupo va en tarjetas. */
+        }
+        var takeT = Math.min(3, quedan);
+        var grupoT = chunks.slice(idx, idx + takeT);
+        var sT = { tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: [],
+          tarjetas: grupoT, cols: grupoT.length, filasH: medirTarjetas(grupoT, grupoT.length, false) };
+        if (primera && intro) sT.intro = intro;
+        salida.push(sT);
+        idx += takeT; primera = false;
+      }
+      if (d.nota && salida.length) salida[salida.length - 1].nota = d.nota;
+      return salida;
+    }
+    /* Dos columnas venidas de dos Encabezado 3: los puntos largos se
+       trocean igual y, si una columna no cabe, se reparte en más
+       diapositivas de dos columnas. */
+    function reempacarColumnasBase(d) {
+      var maxC = Math.max(120, Math.min(200, Math.round(CFG.chars / 5.7)));
+      var izq = trozosLegibles(((d.izquierda || {}).puntos) || [], maxC);
+      var der = trozosLegibles(((d.derecha || {}).puntos) || [], maxC);
+      if (!izq.length && !der.length) return [d];
+      var salida = [], i = 0, j = 0;
+      while (i < izq.length || j < der.length) {
+        salida.push({ tipo: "dos_columnas", titulo: d.titulo, kicker: d.kicker,
+          izquierda: { titulo: (d.izquierda || {}).titulo || "", puntos: izq.slice(i, i + 2) },
+          derecha: { titulo: (d.derecha || {}).titulo || "", puntos: der.slice(j, j + 2) } });
+        i += 2; j += 2;
+      }
+      return salida;
+    }
+
     /* Con la plantilla base, el título del documento ya no va en la
        portada: la salida abre con la portada de solo logo, sigue con
        la diapositiva de título en rojo y cierra con el logo centrado. */
     function aplicarPlantillaBase(espec) {
       var salida = [{ tipo: "logo" }];
+      var estadoDiseno = { turno: 0 };
       espec.forEach(function (d) {
         if (d.tipo === "portada" || d.tipo === "portada_imagen") {
           var t = { tipo: "titulo_rojo", titulo: d.titulo };
@@ -1038,18 +1232,20 @@
           salida.push(t);
         } else if (d.tipo === "cierre" || (d.tipo === "contenido" && d.principal)) {
           var textoDef = d.tipo === "cierre" ? d.texto : (d.puntos || [])[0];
-          partirTexto(textoDef || "", CFG.def).forEach(function (trozo, ix) {
-            var df = { tipo: "definicion", titulo: d.titulo, texto: trozo };
-            if (ix === 0 && d.nota) df.nota = d.nota;
-            salida.push(df);
-          });
-        } else if (d.tipo === "imagen" && d.principal) {
-          var textoDefI = (d.puntos || [])[0] || "";
-          partirTexto(textoDefI, CFG.def).forEach(function (trozo, ix) {
-            var dfi = { tipo: "definicion", titulo: d.titulo, texto: trozo };
-            if (ix === 0) dfi.imagen = d.imagen;
-            salida.push(dfi);
-          });
+          if ((textoDef || "").length > 260) {
+            /* Un texto largo NUNCA va como definición de bloque
+               único: se reparte en tarjetas, panel o columnas. La
+               diapositiva de Definición de la base es solo para
+               textos cortos, a cuerpo grande. */
+            disenarContenidoBase({ tipo: "contenido", titulo: d.titulo, kicker: d.kicker,
+              puntos: [textoDef], nota: d.nota }, estadoDiseno).forEach(function (nd) { salida.push(nd); });
+          } else {
+            partirTexto(textoDef || "", CFG.def).forEach(function (trozo, ix) {
+              var df = { tipo: "definicion", titulo: d.titulo, texto: trozo };
+              if (ix === 0 && d.nota) df.nota = d.nota;
+              salida.push(df);
+            });
+          }
         } else if (d.tipo === "imagen" && d.captura) {
           salida.push({ tipo: "captura", titulo: d.titulo, kicker: d.kicker, puntos: d.puntos, imagen: d.imagen });
         } else if (d.tipo === "imagen") {
@@ -1067,14 +1263,19 @@
               if (resto0) ptsI[0] = resto0; else ptsI.shift();
             }
             salida.push({ tipo: "imagen", titulo: d.titulo, kicker: d.kicker, puntos: cabenI, imagen: d.imagen });
-            partirSlidesContenido(d.titulo, d.kicker, ptsI).forEach(function (sc) {
-              reempacarContenidoBase(sc).forEach(function (nd) { salida.push(nd); });
-            });
+            /* Lo que no cabe junto a la foto sigue en diapositivas
+               diseñadas (tarjetas, panel o columnas), nunca en un
+               bloque corrido. */
+            disenarContenidoBase({ tipo: "contenido", titulo: d.titulo, kicker: d.kicker, puntos: ptsI }, estadoDiseno)
+              .forEach(function (nd) { salida.push(nd); });
           }
         } else if (d.tipo === "contenido") {
-          /* Todo contenido de tarjetas/pasos se reempaqueta por
-             altura medida: ninguna tarjeta se desborda. */
-          reempacarContenidoBase(d).forEach(function (nd) { salida.push(nd); });
+          /* Todo el contenido pasa por el diseñador: troceo en ideas
+             y rotación de diseños (tarjetas, panel, columnas); los
+             pasos numerados conservan su empaquetado medido. */
+          disenarContenidoBase(d, estadoDiseno).forEach(function (nd) { salida.push(nd); });
+        } else if (d.tipo === "dos_columnas") {
+          reempacarColumnasBase(d).forEach(function (nd) { salida.push(nd); });
         } else salida.push(d);
       });
       salida.push({ tipo: "logo" });
@@ -1339,7 +1540,7 @@
             var wCol = ANCHO_UTIL / 2 - 0.15;
             opRect(ops, x, yCab2 + 1.15, wCol, Y_LINEA - yCab2 - 1.5, T.tarjeta, true, { sombra: true });
             if (col.titulo) opTexto(ops, x + 0.32, yCab2 + 1.42, wCol - 0.6, 0.55, [{ runs: [[col.titulo, 25, T.carbon, true]] }]);
-            if (col.puntos && col.puntos.length) opVinetas(ops, T, x + 0.32, yCab2 + 2.15, wCol - 0.6, 3.2, col.puntos, 17, 8);
+            if (col.puntos && col.puntos.length) opVinetas(ops, T, x + 0.32, yCab2 + (col.titulo ? 2.15 : 1.52), wCol - 0.6, 3.2, col.puntos, 17, 8);
           });
           opPieBase(ops, T);
           break;
@@ -1366,8 +1567,12 @@
           var anchoFotoF = ANCHO * 0.55, xFotoF = ANCHO - anchoFotoF;
           if (d.imagen) ops.push({ t: "img", x: xFotoF, y: 0, w: anchoFotoF, h: ALTO, src: d.imagen });
           else {
-            opRect(ops, xFotoF, 0, anchoFotoF, ALTO, T.tarjeta);
-            opTexto(ops, xFotoF + 0.3, 3.6, anchoFotoF - 0.6, 0.5, [{ runs: [["Espacio para imagen", 15, T.secundario, false]] }], "c");
+            /* Sin foto en el documento: el espacio visual lleva el
+               tratamiento gráfico de la plantilla (panel rojo con el
+               logo), no un hueco vacío con un rótulo. */
+            opRect(ops, xFotoF, 0, anchoFotoF, ALTO, T.rojo);
+            opLogo(ops, T, xFotoF, 3.3, anchoFotoF, 42, "FFFFFF", "c");
+            opRect(ops, xFotoF + anchoFotoF / 2 - 0.55, 4.08, 1.1, 0.07, T.lima);
           }
           opRect(ops, X0, 0.66, 0.09, 0.66, T.lima);
           opTexto(ops, X0 + 0.3, 0.62, xFotoF - X0 - 0.6, 0.78, [{ runs: [[d.titulo, tamTituloContenido(d.titulo), T.carbon, true]] }]);
@@ -1401,6 +1606,62 @@
             opTexto(ops, X0 + 0.3, 2.38, 5.0, 2.8, partesG, "l", 1.22);
             opGuia(ops, X0 + 5.6, 3.75, X0 + 7.6, 3.75, T.rojo);
           }
+          break;
+        }
+        case "panel": {
+          /* Texto + panel gráfico, LADO A LADO siempre: la
+             diapositiva se parte en dos mitades exactas del ancho
+             útil — la izquierda lleva las tarjetas de texto y la
+             derecha el panel gráfico de marca de la plantilla
+             (rojo #e70033, número de la sección en tono claro, logo
+             «Tía go!» y filete lima): es el tratamiento que la base
+             da al espacio de imagen cuando el documento no trae
+             foto, nunca un hueco vacío ni bloques de texto a todo
+             el ancho. Si la diapositiva trae imagen del documento,
+             la imagen ocupa esa misma mitad derecha. */
+          opDegradado(ops, T);
+          opBandas(ops, T);
+          var yCabP = opEncabezadoBase(ops, T, d.titulo, d.kicker);
+          var yIniP = yCabP + 1.15;
+          var yFinP = Y_LINEA - 0.35;
+          if (d.nota) yFinP -= 0.85;
+          var mitadP = ANCHO_UTIL / 2;
+          var wIzqP = mitadP - 0.225, yBP = yIniP;
+          (d.bloques || []).forEach(function (b, bi) {
+            var hB = (d.filasH && d.filasH[bi]) || 1.2;
+            opRect(ops, X0, yBP, wIzqP, hB, T.tarjeta, true, { sombra: true });
+            opTexto(ops, X0 + 0.26, yBP + 0.24, wIzqP - 0.52, hB - 0.44,
+              [{ runs: [["●  ", 12, T.vineta, true], [b, 17, T.texto, false]] }], "l", 1.22);
+            yBP += hB + 0.3;
+          });
+          var pX = X0 + mitadP + 0.225, pW = mitadP - 0.225, pY = yIniP, pH = yFinP - yIniP;
+          if (d.imagen) {
+            opRect(ops, pX, pY, pW, pH, T.tarjeta, true, { sombra: true });
+            ops.push({ t: "img", x: pX + 0.12, y: pY + 0.12, w: pW - 0.24, h: pH - 0.24, src: d.imagen });
+          } else {
+            opRect(ops, pX, pY, pW, pH, T.rojo, true, { sombra: true });
+            var mNumP = (d.titulo || "").match(/^\s*(\d+)/);
+            if (mNumP) {
+              var fantasmaP = mezclaRGB(hexRGB(T.rojo), hexRGB("FFFFFF"), 0.32);
+              opTexto(ops, pX + 0.35, pY + 0.16, pW - 0.7, 1.55, [{ runs: [[mNumP[1], 100, fantasmaP, true]] }], "l", 1.0);
+            }
+            /* El logo va en UNA sola línea siempre (caja más ancha
+               que el panel, centrada sobre él, y sin ajuste de
+               línea en la salida): si «Tía go!» se partiera en dos
+               renglones, el filete lima lo cruzaría por la mitad y
+               el panel perdería el tratamiento de marca. */
+            opLogo(ops, T, pX - 0.6, pY + pH / 2 - 0.4, pW + 1.2, 46, "FFFFFF", "c");
+            ops[ops.length - 1].nowrap = true;
+            opRect(ops, pX + pW / 2 - 0.55, pY + pH / 2 + 0.36, 1.1, 0.07, T.lima);
+            if (d.kicker && d.kicker !== d.titulo) {
+              opTexto(ops, pX + 0.3, pY + pH - 0.6, pW - 0.6, 0.4, [{ runs: [[d.kicker, 13, "FFFFFF", false]] }], "c");
+            }
+          }
+          if (d.nota) {
+            opRect(ops, X0, Y_LINEA - 1.05, ANCHO_UTIL, 0.6, T.tarjeta, true);
+            opTexto(ops, X0 + 0.26, Y_LINEA - 0.9, ANCHO_UTIL - 0.52, 0.38, [{ runs: [[d.nota, 12.5, T.secundario, false, true]] }]);
+          }
+          opPieBase(ops, T);
           break;
         }
         case "glosario": {
@@ -1533,8 +1794,8 @@
           if (d.puntos && d.puntos.length) opVinetas(ops, T, 0.65, 1.95, 6.6, 4.6, d.puntos, 16, 10);
           if (d.imagen) ops.push({ t: "img", x: 7.6, y: 1.95, w: 5.1, h: 4.55, src: d.imagen });
           else {
-            opRect(ops, 7.6, 1.95, 5.1, 4.55, T.fondo, true);
-            opTexto(ops, 7.85, 3.9, 4.6, 0.5, [{ runs: [["Espacio para imagen", 14, T.secundario, false]] }], "c");
+            opRect(ops, 7.6, 1.95, 5.1, 4.55, T.principal, true);
+            if (T.marca) opTexto(ops, 7.85, 3.95, 4.6, 0.5, [{ runs: [[T.marca, 16, T.sobre_principal, true]] }], "c");
           }
           opPie(ops, T, num);
           break;
@@ -1617,14 +1878,27 @@
                   opt.breakLine = true;
                   opt.paraSpaceAfter = p.sa;
                   opt.lineSpacingMultiple = op.ls;
-                  opt.align = op.align === "c" ? "center" : (op.align === "r" ? "right" : "left");
+                  /* La alineación NO se pone en el run: va solo en
+                     las opciones de la forma (addText, más abajo).
+                     Si un run lleva «align», PptxGenJS abre un
+                     párrafo NUEVO para ese run y el texto sale
+                     partido en bloques apilados: así se rompían el
+                     logo «Tía go!» del panel gráfico (dos renglones
+                     cruzados por el filete) y las tarjetas del panel
+                     (la viñeta en una línea y el texto debajo, en
+                     vez de texto y panel lado a lado en una pieza). */
                 }
                 items.push({ text: r.txt, options: opt });
               });
             });
             if (items.length) {
-              s.addText(items, { x: op.x, y: op.y, w: op.w, h: op.h, margin: 0, valign: "top",
-                align: op.align === "c" ? "center" : (op.align === "r" ? "right" : "left"), lineSpacingMultiple: op.ls });
+              var tOpts = { x: op.x, y: op.y, w: op.w, h: op.h, margin: 0, valign: "top",
+                align: op.align === "c" ? "center" : (op.align === "r" ? "right" : "left"), lineSpacingMultiple: op.ls };
+              /* Textos marcados nowrap (el logo del panel gráfico)
+                 no se ajustan a la caja: van en una sola línea en
+                 cualquier visor, sin partirse en dos renglones. */
+              if (op.nowrap) tOpts.wordWrap = false;
+              s.addText(items, tOpts);
             }
           }
         });
@@ -1678,10 +1952,12 @@
           return ctx.measureText(tk.txt).width;
         }
         /* Una palabra más ancha que la caja se parte por caracteres:
-           jamás se sale del recuadro ni se corta a mitad de pantalla. */
+           jamás se sale del recuadro ni se corta a mitad de pantalla.
+           Los textos nowrap (el logo del panel) no se parten ni se
+           ajustan: se pintan en una sola línea, igual que en el PPTX. */
         var expandidos = [];
         tokens.forEach(function (tk) {
-          if (!tk.espacio && medir(tk) > w) {
+          if (!op.nowrap && !tk.espacio && medir(tk) > w) {
             var resto = tk.txt;
             while (resto.length > 1) {
               var n = resto.length;
@@ -1696,7 +1972,7 @@
         var lineas = [], linea = [], anchoLinea = 0;
         tokens.forEach(function (tk) {
           var tw = medir(tk);
-          if (!tk.espacio && linea.length && anchoLinea + tw > w) { lineas.push(linea); linea = []; anchoLinea = 0; }
+          if (!op.nowrap && !tk.espacio && linea.length && anchoLinea + tw > w) { lineas.push(linea); linea = []; anchoLinea = 0; }
           if (tk.espacio && !linea.length) return;
           linea.push({ txt: tk.txt, run: tk.run, w: tw }); anchoLinea += tw;
         });
@@ -1945,6 +2221,25 @@
     function pasoDe(job, txt) { job.paso = txt; pintarJob(job); }
     function respirar() { return new Promise(function (r) { setTimeout(r, 30); }); }
 
+    /* ================================================================
+       FASE 2 · IMÁGENES CON GEMINI (preparado, todavía sin activar)
+       Cuando exista una clave de Google AI Studio configurada, este
+       es el punto del pipeline donde cada diapositiva sin foto
+       pedirá su imagen temática generada. La llamada a la API NO
+       está implementada: no hay clave de Anthony todavía y la
+       generación base no debe consumir tokens de nadie. Mientras
+       tanto, las diapositivas sin foto usan el panel gráfico de la
+       plantilla. La clave vive solo en la memoria de esta pestaña:
+       no se guarda en el navegador ni se envía a ningún sitio.
+       ================================================================ */
+    var geminiClave = "";
+    function prepararImagenesGemini(espec) {
+      if (!geminiClave) return espec;
+      /* Con clave configurada, la generación por diapositiva se
+         conectará aquí en la fase 2; la salida de hoy no cambia. */
+      return espec;
+    }
+
     async function convertir(job) {
       var T = TEMAS[job.tema];
       CFG = DENSIDADES[job.densidad] || DENSIDADES.auto;
@@ -1959,6 +2254,7 @@
       var espec = mapear(bloques);
       espec = insertarRuta(espec);
       if (T.plantilla === "base") espec = aplicarPlantillaBase(espec);
+      espec = prepararImagenesGemini(espec);
       if (!espec.length) throw new Error("No se pudo armar ninguna diapositiva con el contenido del documento.");
       var slidesOps = espec.map(function (d, idx) { return construirOps(d, T, idx + 1); });
       await precargar(slidesOps);
@@ -2035,6 +2331,18 @@
       });
     }
     pintarPills();
+
+    /* Clave de Gemini (fase 2): solo vive en la memoria de la
+       pestaña mientras la página está abierta. */
+    var geminiInput = $("geminiKey"), geminiEstado = $("geminiEstado");
+    if (geminiInput && geminiEstado) {
+      geminiInput.addEventListener("input", function () {
+        geminiClave = geminiInput.value.trim();
+        geminiEstado.textContent = geminiClave
+          ? "Clave registrada solo para esta sesión. La generación de una imagen temática por diapositiva se activa con ella en la fase 2; mientras tanto, las diapositivas sin foto llevan el panel gráfico de la plantilla."
+          : "Sin clave configurada: las diapositivas sin foto llevan el panel gráfico de la plantilla.";
+      });
+    }
 
     var drop = $("drop"), input = $("fileInput");
     function abrirSelector() { input.click(); }
