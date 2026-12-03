@@ -3237,10 +3237,10 @@
       }
       return cadena;
     }
-    function leerBase64Completo(encargoId, subcoleccion, b64EnLinea, numTrozos) {
+    function leerBase64Completo(encargoId, subcoleccion, b64EnLinea, numTrozos, duenoUid) {
       if (b64EnLinea) return Promise.resolve(b64EnLinea);
       return db.collection("convertidor_encargos").doc(encargoId).collection(subcoleccion)
-        .orderBy("indice", "asc").get().then(function (snap) {
+        .where("uid", "==", duenoUid).get().then(function (snap) {
           var partes = [];
           snap.forEach(function (d) { partes.push(d.data() || {}); });
           partes.sort(function (a, b) { return (a.indice || 0) - (b.indice || 0); });
@@ -3294,7 +3294,7 @@
       var d = datosArchivoEncargo(enc, tipo);
       var textoOriginal = btn ? btn.textContent : "";
       if (btn) { btn.disabled = true; btn.textContent = "Descargando…"; }
-      return leerBase64Completo(enc.id, d.sub, d.b64, d.trozos).then(function (b64) {
+      return leerBase64Completo(enc.id, d.sub, d.b64, d.trozos, enc.uid).then(function (b64) {
         if (!b64) throw new Error("Archivo vacío.");
         descargarBlob(base64ABlob(b64, d.mime), d.nombre);
         if (btn) { btn.disabled = false; btn.textContent = textoOriginal; }
